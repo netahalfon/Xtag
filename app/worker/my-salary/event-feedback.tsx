@@ -15,7 +15,9 @@ export function EventFeedback() {
   const [note, setNote] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState("");
   useEffect(() => { feedbackPendingAction().then(setList).catch(() => {}); }, []);
-  if (!list.length) return null;
+  if (!list.length) {
+    return msg ? <Card dir="rtl" className="mb-4 p-4 text-sm text-black">{msg}</Card> : null;
+  }
   const send = async (id: string) => {
     setMsg("");
     try {
