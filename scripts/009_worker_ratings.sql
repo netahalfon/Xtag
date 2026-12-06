@@ -3,6 +3,7 @@
 -- בסוף אירוע ("📋 הזנה מאירוע") מנהל הצוות (או admin) נותן לכל מי שהגיע 1–5 כוכבים, סדרת "הדלפק":
 --   1 נפל מהעמדה · 2 תקע את התור · 3 מדפיס תגים · 4 בעל/ת עמדה · 5 שובר/ת תורים
 -- + משפט על העבודה (חובה ב-1, 2 ו-5 כוכבים). לא מדרגים את עצמך.
+-- לא הגיע/ה = אוטומטית ⭐ 1 "נפל מהעמדה" + משפט הסבר חובה (תמוז 06.12).
 -- נוכחות חדשה: early = שוחרר/ה מוקדם (מציינים שעת סיום). באיחור מציינים שעת התחלה. השכר לפי השעות בפועל.
 -- 1 כוכב → ⚠️ "לבדוק" ברשימה השחורה (כמו הברזה).
 -- מזה מחושבת רמת עובד: ⭐ מוביל / רגיל / 🌱 חדש / 📉 דירוג נמוך (אמינות = נוכחות של 180 הימים האחרונים).
@@ -54,12 +55,12 @@ begin
       note          = nullif(left(trim(coalesce(x->>'note', '')), 300), ''),
       shift_created = coalesce((x->>'shift_created')::boolean, false)
     where id = (x->>'id')::uuid and roster_id = p_roster;
-    -- the rating: only someone who came, and not by themself
+    -- the rating: someone who came (the stars given), a no-show = 1 automatically; never by themself
     update public.event_roster_rows set
-      rating        = case when attendance in ('arrived', 'late', 'early') then rt else null end,
-      review        = case when attendance in ('arrived', 'late', 'early') then nullif(left(trim(coalesce(x->>'review', '')), 400), '') else null end,
-      rated_by      = case when attendance in ('arrived', 'late', 'early') and rt is not null then auth.uid() else null end,
-      rated_by_name = case when attendance in ('arrived', 'late', 'early') and rt is not null then me else null end
+      rating        = case when attendance = 'no_show' then 1 when attendance in ('arrived', 'late', 'early') then rt else null end,
+      review        = case when attendance in ('arrived', 'late', 'early', 'no_show') then nullif(left(trim(coalesce(x->>'review', '')), 400), '') else null end,
+      rated_by      = case when attendance = 'no_show' or (attendance in ('arrived', 'late', 'early') and rt is not null) then auth.uid() else null end,
+      rated_by_name = case when attendance = 'no_show' or (attendance in ('arrived', 'late', 'early') and rt is not null) then me else null end
     where id = (x->>'id')::uuid and roster_id = p_roster and worker_id is distinct from auth.uid();
   end loop;
 end; $$;
@@ -88,7 +89,7 @@ begin
            where x.roster_id = p_roster and (x.attendance = 'no_show' or x.rating = 1) loop
     if not exists (select 1 from public.staff_blacklist b where b.worker_id = w.worker_id or (w.phone is not null and b.phone = w.phone)) then
       why := case when w.attendance = 'no_show'
-        then 'לא הגיע/ה לאירוע ' || coalesce(ev, '') || ' ' || to_char(d, 'DD.MM.YY') || ' (סומן אוטומטית)'
+        then 'לא הגיע/ה לאירוע ' || coalesce(ev, '') || ' ' || to_char(d, 'DD.MM.YY') || ': ' || coalesce(w.review, '') || ' (סומן אוטומטית)'
         else '⭐ נפל מהעמדה באירוע ' || coalesce(ev, '') || ' ' || to_char(d, 'DD.MM.YY') || ': ' || coalesce(w.review, '') end;
       insert into public.staff_blacklist (worker_id, full_name, phone, level, reason, added_by, added_by_name)
       values (w.worker_id, w.full_name, w.phone, 'check', left(why, 300), auth.uid(), 'אוטומטי: ' || coalesce(me, ''));

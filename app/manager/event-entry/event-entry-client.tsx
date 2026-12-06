@@ -126,7 +126,8 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
   const isSelf = (r: RosterRow) => (r.worker_id || rows[r.id]?.worker_id) === meId;
   const cameRow = (r: RosterRow) => CAME.includes(rows[r.id]?.attendance as Attendance);
   const unrated = roster.rows.filter((r) => cameRow(r) && !isSelf(r) && !rows[r.id]?.rating).length;
-  const noReview = roster.rows.filter((r) => cameRow(r) && REVIEW_REQUIRED.includes(rows[r.id]?.rating || 0) && !(rows[r.id]?.review || "").trim()).length;
+  const noReview = roster.rows.filter((r) => !isSelf(r) && ((cameRow(r) && REVIEW_REQUIRED.includes(rows[r.id]?.rating || 0)) || rows[r.id]?.attendance === "no_show")
+    && !(rows[r.id]?.review || "").trim()).length;
   // late → the start hour, released early → the end hour (the pay follows them)
   const noHour = roster.rows.filter((r) => {
     const v = rows[r.id];
@@ -271,10 +272,14 @@ function CrewRow({ r, v, workers, self, onChange }: { r: RosterRow; v: RosterRow
       ) : null}
       {came && self ? <div className="text-xs text-gray-600">את/ה לא מדרג/ת את עצמך.</div> : null}
       {came && !self ? <StarPicker v={v} onChange={onChange} /> : null}
-      {v.attendance === "no_show" ? (
-        <div className="text-xs text-amber-800">יסומן/תסומן אוטומטית ⚠️ "לבדוק" ברשימה השחורה בשליחה.</div>
+      {v.attendance === "no_show" && !self ? (
+        <div className="space-y-1">
+          <div className="text-sm"><span className="text-2xl leading-none">⭐</span> <b>{STARS[1].name}</b> <span className="text-xs text-gray-600">(אוטומטי, וגם ⚠️ "לבדוק" ברשימה השחורה)</span></div>
+          <Input value={v.review || ""} maxLength={400} onChange={(e) => onChange({ review: e.target.value })}
+            placeholder="משפט הסבר: מה קרה? (חובה)" className={cn("text-sm", !(v.review || "").trim() && "border-red-400")} />
+        </div>
       ) : null}
-      {v.attendance && !(came && !self) ? (
+      {v.attendance && !((came || v.attendance === "no_show") && !self) ? (
         <Input value={v.note || ""} maxLength={300} onChange={(e) => onChange({ note: e.target.value })}
           placeholder="הערה (רק משרד רואה)" className="text-sm" />
       ) : null}
