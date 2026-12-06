@@ -17,6 +17,7 @@ const navItemsWorker = [
 
 const navItemsManager = [
   ...navItemsWorker,
+  { name: "📋 הזנה מאירוע", href: "/manager/event-entry" },
   { name: "הוספת משמרת", href: "/manager/add-shifts" },
 ];
 
