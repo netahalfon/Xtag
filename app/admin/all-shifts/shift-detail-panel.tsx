@@ -26,6 +26,7 @@ import type { Shift } from "@/types/shift";
 const roleLabels: Record<Shift["role"], string> = {
   worker: "עובד",
   manager: "מנהל",
+  office: "משרד",
 };
 
 const statusLabels: Record<Shift["status"], string> = {

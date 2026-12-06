@@ -67,6 +67,9 @@ export default function LoginPage() {
           redirectPath = "/";
       }
 
+      // 📱 back to where the user was going (only our own paths)
+      const next = new URLSearchParams(window.location.search).get("next");
+      if (next && next[0] === "/" && next[1] !== "/" && next[1] !== String.fromCharCode(92) && !next.startsWith("/auth")) redirectPath = next;
       console.log("[v0] Redirecting to:", redirectPath);
       router.push(redirectPath);
       router.refresh();

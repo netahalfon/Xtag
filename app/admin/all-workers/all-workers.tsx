@@ -9,6 +9,7 @@ import { WorkerDetails } from "./worker-details"
 import { BlacklistBadge, BlacklistControl } from "@/components/blacklist-control"
 import type { BlacklistMark } from "@/lib/blacklist/types"
 import { WorkerRatingCard } from "@/components/worker-rating-card"
+import { OfficeControl } from "@/components/office-control"
 
 const roleLabels: Record<User["role"], string> = {
   worker: "עובד",
@@ -60,6 +61,10 @@ export function AllWorkers({ users, blacklist = [] }: AllWorkersProps) {
           <div className="rounded-lg border border-orange-200 bg-orange-50/40 p-4">
             <div className="mb-2 font-semibold text-black">⭐ דירוג ואירועים (רק משרד רואה)</div>
             <WorkerRatingCard workerId={selectedUser.id} />
+          </div>
+          <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
+            <div className="mb-2 font-semibold text-black">🏢 עובד/ת משרד (שעות × תעריף)</div>
+            <OfficeControl workerId={selectedUser.id} />
           </div>
           <div className="rounded-lg border border-red-200 bg-red-50/40 p-4">
             <div className="mb-2 font-semibold text-black">⛔ רשימה שחורה - צוות</div>

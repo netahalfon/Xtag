@@ -43,6 +43,7 @@ export interface PayrollRow {
   bankDetails: string;
   amountToPay: number;
   travelSum: number;
+  parkingSum?: number; // 🅿️ inside travelSum
   totalSum: number;
   totalHours: number;
   totalShifts: number;

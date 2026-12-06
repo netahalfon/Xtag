@@ -48,6 +48,7 @@ const TruncatedTooltip = dynamic(
 const roleLabels: Record<Shift["role"], string> = {
   worker: "עובד",
   manager: "מנהל",
+  office: "משרד",
 };
 
 const statusLabels: Record<Shift["status"], string> = {

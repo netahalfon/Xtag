@@ -5,7 +5,7 @@ export type Shift = {
   location: string;
   manager: string;
   worker_id: string;
-  role: "worker" | "manager";
+  role: "worker" | "manager" | "office";
   start_time: string;
   end_time: string;
   total_hours: number;

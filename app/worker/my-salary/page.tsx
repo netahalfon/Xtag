@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { ShiftsList } from "./shifts-list";
+import { OfficeHours } from "./office-hours";
+import { EventFeedback } from "./event-feedback";
 
 export default async function WorkerMySalaryPage() {
   const supabase = await createClient();
@@ -38,8 +40,13 @@ export default async function WorkerMySalaryPage() {
     console.log("✅ My shifts:", shifts);
   }
 
+  // 🏢 office staff enter their own hours (ops pack)
+  const { data: office } = await supabase.rpc("office_get", { p_worker: user.id });
+
   return (
     <div className="container mt-5">
+      <EventFeedback />
+      {office ? <OfficeHours rate={Number((office as any).rate)} /> : null}
             <ShiftsList shifts={shifts ?? []} />
     </div>
   );

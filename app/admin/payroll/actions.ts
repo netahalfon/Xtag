@@ -43,7 +43,7 @@ export async function getPayrollReport({
   const supabase = await createClient();
   const { from_date, to_date } = getMonthRange(year, month);
 
-  const { data, error } = await supabase.rpc("payroll_report_v3", {
+  const { data, error } = await supabase.rpc("payroll_report_v4", {
     from_date,
     to_date,
   });
@@ -62,7 +62,8 @@ export async function getPayrollReport({
       row.bank_account_number ?? ""
     }`,
     amountToPay: Number(row.amount_to_pay ?? 0),
-    travelSum: Number(row.travel_sum ?? 0),
+    travelSum: Number(row.travel_sum ?? 0), // v4: approved parking is already inside the travel sum
+    parkingSum: Number((row as any).parking_sum ?? 0),
     totalSum: Number(row.total_sum ?? 0),
     totalHours: Number(row.total_hours ?? 0),
     totalShifts: Number(row.total_shifts ?? 0),

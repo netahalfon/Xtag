@@ -28,6 +28,9 @@ export type RosterRow = {
   note: string | null;
   rating: number | null; // ⭐ wave 3
   review: string | null;
+  is_extra?: boolean; // 📱 came by QR without being on the calendar crew
+  checkin_at?: string | null; // HH:MM, Israel time
+  checkout_at?: string | null;
   bl_level: "block" | "check" | null;
   has_shift: boolean;
 };
@@ -65,7 +68,9 @@ export type WorkerScore = {
 };
 export type WorkerHistory = {
   score: WorkerScore | null;
+  fives?: number; promo_need?: number; promo?: boolean; // 🎖️ ops pack
   events: {
+    row_id?: string; is_manager?: boolean; client_review?: string | null;
     event_name: string; event_date: string; role_label: string; attendance: Attendance | null; late_min: number | null;
     rating: number | null; review: string | null; note: string | null; actual_start: string | null; actual_end: string | null;
     rated_by_name: string | null; submitted_by_name: string | null;

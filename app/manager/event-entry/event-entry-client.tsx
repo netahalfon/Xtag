@@ -1,7 +1,7 @@
 "use client";
 
 // 📋 06.12 (Tamuz): mark the event crew (from the Academy) and send to payroll.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,8 @@ import { BlacklistBadge } from "@/components/blacklist-control";
 import { ATTENDANCE_LABELS, type Attendance, type Roster, type RosterRow, type RosterRowInput } from "@/lib/rosters/types";
 import { listRostersAction, saveRosterAction, submitRosterAction } from "@/lib/rosters/actions";
 import { REVIEW_REQUIRED, STARS } from "@/lib/rosters/ratings";
+import { rosterQrAction } from "@/lib/ops/actions";
+import qrcode from "@/lib/vendor/qrcode-generator";
 
 type Worker = { id: string; email: string; full_name: string; employee_number?: string | null };
 type Props = { rosters: Roster[]; workers: Worker[]; isAdmin: boolean; meId: string; loadError: string | null };
@@ -27,11 +29,11 @@ const lateMin = (plan: string | null, real: string) => {
   return Math.max(0, m(real) - m(plan)) || null;
 };
 const isToday = (d: string) => d === new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+// 📱 QR works on the event day (and the night after it)
+const qrDay = (d: string) => isToday(d) || d === new Date(Date.now() - 864e5).toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
 
-function initRows(r: Roster): Record<string, RosterRowInput> {
-  const o: Record<string, RosterRowInput> = {};
-  r.rows.forEach((x) => {
-    o[x.id] = {
+function initRow(x: RosterRow): RosterRowInput {
+  return {
       id: x.id,
       worker_id: x.worker_id,
       attendance: x.attendance ?? (x.is_backup ? "arrived" : null), // a backup always comes (Tamuz 06.12)
@@ -41,8 +43,11 @@ function initRows(r: Roster): Record<string, RosterRowInput> {
       note: x.note ?? "",
       rating: x.rating ?? null,
       review: x.review ?? "",
-    };
-  });
+  };
+}
+function initRows(r: Roster): Record<string, RosterRowInput> {
+  const o: Record<string, RosterRowInput> = {};
+  r.rows.forEach((x) => { o[x.id] = initRow(x); });
   return o;
 }
 
@@ -116,9 +121,25 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
   const [sent, setSent] = useState<{ shifts: number; flagged: number } | null>(null);
   const [confirm, setConfirm] = useState(false);
 
+  const touched = useRef(new Set<string>());
+  const [qr, setQr] = useState(false);
   const set = (id: string, patch: Partial<RosterRowInput>) => {
+    touched.current.add(id);
     setRows((all) => ({ ...all, [id]: { ...all[id], ...patch } }));
     setMsg(null);
+  };
+  // 📱 pull QR check-ins (and walk-ins) into the form, without touching rows the manager already edited
+  const pull = async () => {
+    try {
+      const fresh = (await listRostersAction()).find((x) => x.id === roster.id);
+      if (!fresh) return;
+      onSaved(fresh);
+      setRows((all) => {
+        const o: Record<string, RosterRowInput> = {};
+        fresh.rows.forEach((x) => { o[x.id] = touched.current.has(x.id) && all[x.id] ? all[x.id] : initRow(x); });
+        return o;
+      });
+    } catch { /* keep what we have */ }
   };
   const list = Object.values(rows);
   const missing = roster.rows.filter((r) => !rows[r.id]?.attendance).length;
@@ -176,6 +197,9 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
         <div className="text-sm text-gray-600">
           {fmtDate(roster.event_date)}{roster.location ? ` · ${roster.location}` : ""}{roster.quote ? ` · הצעה ${roster.quote}` : ""}
         </div>
+        {roster.status === "open" && qrDay(roster.event_date) ? (
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => setQr(true)}>📱 QR צ׳ק-אין לצוות</Button>
+        ) : null}
         <div className="mt-1 text-sm">
           {(Object.keys(ATTENDANCE_LABELS) as Attendance[]).map((a) => (counts[a] ? <span key={a} className="me-3">{ATTENDANCE_LABELS[a]} {counts[a]}</span> : null))}
           {missing ? <span className="text-red-700 me-3">חסר סימון: {missing}</span> : null}
@@ -198,6 +222,8 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
         </Button>
         {blocked ? <span className="self-center text-xs text-gray-600">כדי לשלוח: לסמן את כל הצוות, לדרג את מי שהגיע/ה ולמלא את השעות החסרות.</span> : null}
       </div>
+
+      {qr ? <QrModal roster={roster} onPull={pull} onClose={() => { setQr(false); pull(); }} /> : null}
 
       {confirm ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setConfirm(false)}>
@@ -233,6 +259,8 @@ function CrewRow({ r, v, workers, self, onChange }: { r: RosterRow; v: RosterRow
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className="font-semibold">{r.full_name || "—"}</span>
+          {r.is_extra ? <span className="ms-2 rounded bg-amber-100 px-1.5 text-xs text-amber-900">לא בשיבוץ (QR)</span> : null}
+          {r.checkin_at ? <span className="ms-2 rounded bg-green-100 px-1.5 text-xs text-green-900">📍 {r.checkin_at}{r.checkout_at ? ` · 🏁 ${r.checkout_at}` : ""}</span> : null}
           {r.bl_level ? <BlacklistBadge mark={{ level: r.bl_level } as any} className="ms-2" /> : null}
           <div className="text-xs text-gray-600">
             {r.role_label || "דייל"}{r.planned_start ? ` · ${r.planned_start}-${r.planned_end || "?"}` : ""}
@@ -307,6 +335,47 @@ function StarPicker({ v, onChange }: { v: RosterRowInput; onChange: (p: Partial<
           placeholder={must ? "משפט על העבודה (חובה)" : "משפט על העבודה"}
           className={cn("text-sm", must && !(v.review || "").trim() && "border-red-400")} />
       ) : null}
+    </div>
+  );
+}
+
+// 📱 06.12 (Tamuz): a QR on the manager's screen; each worker scans with their phone (logged in = identified).
+// The code changes every 30 seconds, so a photo sent on WhatsApp stops working within ~2 minutes.
+function QrModal({ roster, onPull, onClose }: { roster: Roster; onPull: () => void; onClose: () => void }) {
+  const [svg, setSvg] = useState("");
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      try {
+        const { t, ttl } = await rosterQrAction(roster.id);
+        const q = qrcode(0, "M");
+        q.addData(`${window.location.origin}/worker/checkin?r=${roster.id}&t=${t}`);
+        q.make();
+        if (live) { setSvg(q.createSvgTag({ cellSize: 6, margin: 2, scalable: true })); setErr(""); }
+        timer = setTimeout(tick, Math.max(2, ttl) * 1000 + 300);
+      } catch (e: any) {
+        if (live) setErr(e?.message || "QR לא נטען");
+        timer = setTimeout(tick, 10000);
+      }
+    };
+    tick();
+    const pullT = setInterval(onPull, 20000);
+    return () => { live = false; clearTimeout(timer); clearInterval(pullT); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roster.id]);
+  const inCount = roster.rows.filter((x) => x.checkin_at).length;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+      <Card className="w-full max-w-sm p-5 space-y-3 text-center text-black" onClick={(e) => e.stopPropagation()}>
+        <h3 className="font-bold">📱 לסרוק עם המצלמה</h3>
+        <div className="text-sm text-gray-600">{roster.event_name} · "📍 הגעתי" בהתחלה, "🏁 סיימתי" בסוף</div>
+        {err ? <div className="text-sm text-red-700">{err}</div> : null}
+        {svg ? <div className="mx-auto w-64 [&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} /> : <div className="py-20 text-gray-500">טוען…</div>}
+        <div className="text-sm">סרקו: <b>{inCount}</b> / {roster.rows.filter((x) => !x.is_extra).length}</div>
+        <Button variant="outline" onClick={onClose}>סגירה</Button>
+      </Card>
     </div>
   );
 }

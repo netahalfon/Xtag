@@ -38,6 +38,9 @@ export async function updateSession(request: NextRequest) {
   ) {
     const url = request.nextUrl.clone()
     url.pathname = "/auth/login"
+    // 📱 come back after login (e.g. the QR check-in link)
+    url.search = ""
+    url.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search)
     return NextResponse.redirect(url)
   }
 

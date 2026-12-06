@@ -19,6 +19,7 @@ const navItemsManager = [
   ...navItemsWorker,
   { name: "📋 הזנה מאירוע", href: "/manager/event-entry" },
   { name: "הוספת משמרת", href: "/manager/add-shifts" },
+  { name: "🅿️ חנייה", href: "/manager/parking" },
 ];
 
 const navItemsAdmin = [
@@ -28,6 +29,8 @@ const navItemsAdmin = [
   { name: "ניהול פניות", href: "/admin/inquiries" },
   { name: "טפסי 101", href: "/admin/forms101" },
   { name: "משכורות", href: "/admin/payroll" },
+  { name: "🚨 חריגים", href: "/admin/exceptions" },
+  { name: "🅿️ החזרים", href: "/admin/expenses" },
 ];
 
 type Role = "worker" | "manager" | "admin" | null;
