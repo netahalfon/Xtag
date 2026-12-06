@@ -31,6 +31,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createShiftsAction } from "./actions";
+import { BlacklistControl } from "@/components/blacklist-control";
+import type { BlacklistMark } from "@/lib/blacklist/types";
 
 type Worker = {
   id: string;
@@ -49,6 +51,8 @@ type AssignedWorker = {
 
 type Props = {
   workers: Worker[];
+  blacklist?: BlacklistMark[];
+  isAdmin?: boolean;
 };
 
 function validateWorkers(list: AssignedWorker[]) {
@@ -70,7 +74,10 @@ function validateWorkers(list: AssignedWorker[]) {
   return errors;
 }
 
-export default function ManagerAddShiftsClient({ workers }: Props) {
+export default function ManagerAddShiftsClient({ workers, blacklist = [], isAdmin = false }: Props) {
+  // ⛔ 06.12: staff blacklist marks, by worker id (updated in place when someone is added / removed)
+  const [marks, setMarks] = useState<BlacklistMark[]>(blacklist);
+  const markByWorker = new Map(marks.filter((m) => m.worker_id).map((m) => [m.worker_id as string, m]));
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -371,6 +378,7 @@ export default function ManagerAddShiftsClient({ workers }: Props) {
                     <div className="space-y-2 lg:col-span-2">
                       <WorkerCombobox
                         workers={workers}
+                        marks={markByWorker}
                         value={assignedWorker.workerId}
                         onChange={(id) => updateWorker(index, "workerId", id)}
                         disabled={isSubmitting}
@@ -448,6 +456,20 @@ export default function ManagerAddShiftsClient({ workers }: Props) {
                         </SelectContent>
                       </Select>
                     </div>
+
+                    {assignedWorker.workerId ? (
+                      <div className="md:col-span-2 lg:col-span-4">
+                        <BlacklistControl
+                          key={assignedWorker.workerId}
+                          workerId={assignedWorker.workerId}
+                          mark={markByWorker.get(assignedWorker.workerId)}
+                          isAdmin={isAdmin}
+                          context={[eventName, eventDate, eventLocation].filter(Boolean).join(" · ")}
+                          disabled={isSubmitting}
+                          onChange={setMarks}
+                        />
+                      </div>
+                    ) : null}
 
                     <div className="space-y-2 md:col-span-2 lg:col-span-4">
                       <Label className="text-slate-700 dark:text-slate-300">

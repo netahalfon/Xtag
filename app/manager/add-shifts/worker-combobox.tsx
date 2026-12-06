@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { ChevronsUpDown, Check } from "lucide-react";
+import { BlacklistBadge } from "@/components/blacklist-control";
+import type { BlacklistMark } from "@/lib/blacklist/types";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -25,6 +27,7 @@ type Worker = {
 
 type Props = {
   workers: Worker[];
+  marks?: Map<string, BlacklistMark>; // ⛔ staff blacklist, by worker id
   value: string; // workerId
   onChange: (workerId: string) => void;
 
@@ -36,6 +39,7 @@ type Props = {
 
 export function WorkerCombobox({
   workers,
+  marks,
   value,
   onChange,
   label = "עובד",
@@ -68,7 +72,9 @@ export function WorkerCombobox({
           >
             {selected ? (
               <div className="flex flex-col text-right">
-                <span className="font-medium">{selected.full_name}</span>
+                <span className="font-medium">
+                  {selected.full_name} <BlacklistBadge mark={marks?.get(selected.id)} className="ms-1" />
+                </span>
                 <span className="text-xs text-slate-500">{selected.email}</span>
               </div>
             ) : (
@@ -99,7 +105,9 @@ export function WorkerCombobox({
                   >
                     <div className="flex w-full items-center justify-between">
                       <div className="flex flex-col">
-                        <span className="font-medium">{w.full_name}</span>
+                        <span className="font-medium">
+                          {w.full_name} <BlacklistBadge mark={marks?.get(w.id)} className="ms-1" />
+                        </span>
                         <span className="text-xs text-slate-500">{w.email}</span>
                         {w.employee_number ? (
                           <span className="text-xs text-slate-500">

@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { AllWorkers } from "./all-workers";
+import type { BlacklistMark } from "@/lib/blacklist/types";
 
 export default async function AdminAllWorkersPage() {
   const supabase = await createClient();
@@ -31,6 +32,10 @@ export default async function AdminAllWorkersPage() {
     console.log("✅ All users:", users);
   }
 
-return <AllWorkers users={users ?? []} />
+  // ⛔ 06.12: staff blacklist (admin sees reasons)
+  const { data: bl, error: blErr } = await supabase.rpc("blacklist_marks");
+  if (blErr) console.error("blacklist_marks:", blErr.message);
+
+  return <AllWorkers users={users ?? []} blacklist={(bl ?? []) as BlacklistMark[]} />
 
 }

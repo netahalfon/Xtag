@@ -6,6 +6,8 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/compon
 import { Search } from "lucide-react"
 import type { User } from "@/types/user"
 import { WorkerDetails } from "./worker-details"
+import { BlacklistBadge, BlacklistControl } from "@/components/blacklist-control"
+import type { BlacklistMark } from "@/lib/blacklist/types"
 
 const roleLabels: Record<User["role"], string> = {
   worker: "עובד",
@@ -15,10 +17,16 @@ const roleLabels: Record<User["role"], string> = {
 
 interface AllWorkersProps {
   users: User[]
+  blacklist?: BlacklistMark[]
 }
 
-export function AllWorkers({ users }: AllWorkersProps) {
+export function AllWorkers({ users, blacklist = [] }: AllWorkersProps) {
   const [searchQuery, setSearchQuery] = useState("")
+  // ⛔ 06.12: staff blacklist marks + "only listed" filter
+  const [marks, setMarks] = useState<BlacklistMark[]>(blacklist)
+  const [onlyListed, setOnlyListed] = useState(false)
+  const markByWorker = useMemo(() => new Map(marks.filter((m) => m.worker_id).map((m) => [m.worker_id as string, m])), [marks])
+  const unregistered = marks.filter((m) => !m.worker_id)
   const [selectedUser, setSelectedUser] = useState<User | null>(null)
   const [usersState, setUsersState] = useState<User[]>(users)
 
@@ -26,10 +34,11 @@ export function AllWorkers({ users }: AllWorkersProps) {
     const q = searchQuery.toLowerCase()
     return usersState.filter(
       (u) =>
-        u.full_name.toLowerCase().includes(q) ||
-        String(u.employee_number ?? "").toLowerCase().includes(q)
+        (!onlyListed || markByWorker.has(u.id)) &&
+        (u.full_name.toLowerCase().includes(q) ||
+          String(u.employee_number ?? "").toLowerCase().includes(q))
     )
-  }, [usersState, searchQuery])
+  }, [usersState, searchQuery, onlyListed, markByWorker])
 
   const handleRowClick = (user: User) => setSelectedUser(user)
 
@@ -45,12 +54,20 @@ export function AllWorkers({ users }: AllWorkersProps) {
 
   if (selectedUser) {
     return (
+      <>
+        <div dir="rtl" className="mx-auto max-w-7xl px-6 pt-6">
+          <div className="rounded-lg border border-red-200 bg-red-50/40 p-4">
+            <div className="mb-2 font-semibold text-black">⛔ רשימה שחורה - צוות</div>
+            <BlacklistControl workerId={selectedUser.id} mark={markByWorker.get(selectedUser.id)} isAdmin onChange={setMarks} />
+          </div>
+        </div>
       <WorkerDetails
         user={selectedUser}
         onBack={() => setSelectedUser(null)}
         onSaved={handleUserUpdated}
         onDeleted={handleUserDeleted}
       />
+      </>
     )
   }
 
@@ -68,7 +85,19 @@ export function AllWorkers({ users }: AllWorkersProps) {
             onChange={(e) => setSearchQuery(e.target.value)}
             className="pr-10 border-gray-200 focus:border-orange-500 focus:ring-orange-500"
           />
+          <label className="mt-2 flex w-fit cursor-pointer items-center gap-2 text-sm text-black">
+            <input type="checkbox" checked={onlyListed} onChange={(e) => setOnlyListed(e.target.checked)} />
+            ⛔ רק מי שברשימה השחורה ({marks.length})
+          </label>
         </div>
+
+        {onlyListed && unregistered.length > 0 ? (
+          <div className="mb-4 rounded-lg border border-red-200 bg-red-50/40 p-3 text-sm text-black">
+            <b>ברשימה ולא רשומים בפורטל ({unregistered.length}):</b>{" "}
+            {unregistered.map((m) => m.full_name + (m.phone ? ` (${m.phone})` : "")).join(" · ")}
+            <div className="text-xs text-gray-600">אם יירשמו, החסימה תתפוס אותם לפי הטלפון באקדמיה. ניהול שלהם: בדף השיבוץ באקדמיה.</div>
+          </div>
+        ) : null}
 
         <div className="rounded-lg border border-gray-200">
           <table className="w-full caption-bottom text-sm">
@@ -97,7 +126,9 @@ export function AllWorkers({ users }: AllWorkersProps) {
                     onClick={() => handleRowClick(user)}
                     className="cursor-pointer hover:bg-orange-50 transition-colors"
                   >
-                    <TableCell className="text-right font-medium text-black">{user.full_name}</TableCell>
+                    <TableCell className="text-right font-medium text-black">
+                      {user.full_name} <BlacklistBadge mark={markByWorker.get(user.id)} className="ms-1" />
+                    </TableCell>
                     <TableCell className="text-right text-gray-700">{user.employee_number ?? "—"}</TableCell>
                     <TableCell className="text-right text-gray-700">{user.email}</TableCell>
                     <TableCell className="text-right">

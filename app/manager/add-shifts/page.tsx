@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server"
 import { redirect } from "next/navigation"
 import ManagerAddShiftsClient from "./manager-add-shifts-client";
+import type { BlacklistMark } from "@/lib/blacklist/types";
 
 type UserRow = {
   id: string;
@@ -44,6 +45,16 @@ export default async function ManagerAddShiftsPage() {
     employee_number: u.employee_number,
   }));
 
-  return <ManagerAddShiftsClient workers={users} />;
+  // ⛔ 06.12: the staff blacklist marks (no reasons for managers; the RPC decides)
+  const { data: bl, error: blErr } = await supabase.rpc("blacklist_marks");
+  if (blErr) console.error("blacklist_marks:", blErr.message);
+
+  return (
+    <ManagerAddShiftsClient
+      workers={users}
+      blacklist={(bl ?? []) as BlacklistMark[]}
+      isAdmin={userData.role === "admin"}
+    />
+  );
  
 }
