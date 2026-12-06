@@ -62,8 +62,8 @@ export async function getPayrollReport({
       row.bank_account_number ?? ""
     }`,
     amountToPay: Number(row.amount_to_pay ?? 0),
-    travelSum: Number(row.travel_sum ?? 0), // v4: approved parking is already inside the travel sum
-    parkingSum: Number((row as any).parking_sum ?? 0),
+    travelSum: Number(row.travel_sum ?? 0),
+    parkingSum: Number((row as any).parking_sum ?? 0), // 🅿️ approved parking, its own column
     totalSum: Number(row.total_sum ?? 0),
     totalHours: Number(row.total_hours ?? 0),
     totalShifts: Number(row.total_shifts ?? 0),

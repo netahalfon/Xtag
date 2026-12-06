@@ -43,7 +43,7 @@ export interface PayrollRow {
   bankDetails: string;
   amountToPay: number;
   travelSum: number;
-  parkingSum?: number; // 🅿️ inside travelSum
+  parkingSum: number; // 🅿️ its own column (Tamuz 06.12), not inside travel
   totalSum: number;
   totalHours: number;
   totalShifts: number;
@@ -120,11 +120,12 @@ export function PayrollReportClient({
     (acc, row) => ({
       amountToPay: acc.amountToPay + row.amountToPay,
       travelSum: acc.travelSum + row.travelSum,
+      parkingSum: acc.parkingSum + row.parkingSum,
       totalSum: acc.totalSum + row.totalSum,
       totalHours: acc.totalHours + row.totalHours,
       totalShifts: acc.totalShifts + row.totalShifts,
     }),
-    { amountToPay: 0, travelSum: 0, totalSum: 0, totalHours: 0, totalShifts: 0 },
+    { amountToPay: 0, travelSum: 0, parkingSum: 0, totalSum: 0, totalHours: 0, totalShifts: 0 },
   );
 
   // Download CSV function
@@ -140,6 +141,7 @@ export function PayrollReportClient({
       "סהכ משמרות",
       "סכום לתשלום",
       "סכום נסיעות",
+      "סכום חנייה",
       "סכום סופי",
     ];
     const csvRows = [
@@ -156,6 +158,7 @@ export function PayrollReportClient({
           row.totalShifts,
           row.amountToPay,
           row.travelSum,
+          row.parkingSum,
           row.totalSum,
         ].join(","),
       ),
@@ -171,6 +174,7 @@ export function PayrollReportClient({
         totals.totalShifts,
         totals.amountToPay,
         totals.travelSum,
+        totals.parkingSum,
         totals.totalSum,
       ].join(","),
     ];
@@ -290,7 +294,8 @@ export function PayrollReportClient({
                   <TableHead className="sticky top-20 z-30 bg-background text-right shadow-sm">סהכ שעות</TableHead>
                   <TableHead className="sticky top-20 z-30 bg-background text-right shadow-sm">סהכ משמרות</TableHead>
                   <TableHead className="sticky top-20 z-30 bg-background text-right shadow-sm">סכום לתשלום</TableHead>
-                  <TableHead className="sticky top-20 z-30 bg-background text-right shadow-sm">סכום סופי (כולל נסיעות)</TableHead>
+                  <TableHead className="sticky top-20 z-30 bg-background text-right shadow-sm">🅿️ חנייה</TableHead>
+                  <TableHead className="sticky top-20 z-30 bg-background text-right shadow-sm">סכום סופי (כולל נסיעות וחנייה)</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -315,6 +320,7 @@ export function PayrollReportClient({
                     <TableCell className="font-medium">
                       {row.amountToPay.toLocaleString("he-IL")}
                     </TableCell>
+                    <TableCell>{row.parkingSum ? row.parkingSum.toLocaleString("he-IL") : ""}</TableCell>
                     <TableCell className="font-medium">
                       {row.totalSum.toLocaleString("he-IL")}
                     </TableCell>
@@ -334,6 +340,9 @@ export function PayrollReportClient({
                   </TableCell>
                   <TableCell className="font-bold">
                     {totals.amountToPay.toLocaleString("he-IL")}
+                  </TableCell>
+                  <TableCell className="font-bold">
+                    {totals.parkingSum ? totals.parkingSum.toLocaleString("he-IL") : ""}
                   </TableCell>
                   <TableCell className="font-bold">
                     {totals.totalSum.toLocaleString("he-IL")}

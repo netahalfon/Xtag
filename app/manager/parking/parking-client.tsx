@@ -29,7 +29,7 @@ export default function ParkingClient({ initial }: { initial: ParkingEvent[] }) 
   return (
     <div dir="rtl" className="mx-auto max-w-3xl p-4 sm:p-6 space-y-4 text-black">
       <h1 className="text-2xl font-bold">🅿️ החזר חנייה</h1>
-      <p className="text-sm text-gray-600">למנהלי צוות בלבד: אירוע שניהלת ב-30 הימים האחרונים → סכום + צילום קבלה. אחרי אישור המשרד זה נכנס למשכורת (בעמודת הנסיעות).</p>
+      <p className="text-sm text-gray-600">למנהלי צוות בלבד: אירוע שניהלת ב-30 הימים האחרונים → סכום + צילום קבלה. רק אם הייתה חנייה: מזינים סכום ומצרפים קבלה. אחרי אישור המשרד זה נכנס למשכורת בעמודה נפרדת (בנוסף לנסיעות).</p>
       {msg ? <div className={`rounded-md border p-3 text-sm ${msg.ok ? "border-green-200 bg-green-50 text-green-800" : "border-red-200 bg-red-50 text-red-800"}`}>{msg.text}</div> : null}
       {list.length === 0 ? <Card className="p-6 text-center text-gray-600">אין אירועים שניהלת ב-30 הימים האחרונים.</Card> : list.map((ev) => (
         <Card key={ev.roster_id} className="p-4 space-y-2">
