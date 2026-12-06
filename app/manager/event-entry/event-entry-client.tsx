@@ -27,7 +27,7 @@ function initRows(r: Roster): Record<string, RosterRowInput> {
     o[x.id] = {
       id: x.id,
       worker_id: x.worker_id,
-      attendance: x.attendance ?? (x.is_backup ? "not_needed" : null),
+      attendance: x.attendance ?? (x.is_backup ? "arrived" : null), // a backup always comes (Tamuz 06.12)
       late_min: x.late_min,
       actual_start: x.actual_start ?? x.planned_start,
       actual_end: x.actual_end ?? x.planned_end,
@@ -196,7 +196,7 @@ function RosterForm({ roster, workers, isAdmin, onBack, onSaved }: {
 
 function CrewRow({ r, v, workers, onChange }: { r: RosterRow; v: RosterRowInput; workers: Worker[]; onChange: (p: Partial<RosterRowInput>) => void }) {
   const came = v.attendance === "arrived" || v.attendance === "late";
-  const options: Attendance[] = r.is_backup ? ["arrived", "late", "not_needed", "no_show"] : ["arrived", "late", "no_show"];
+  const options: Attendance[] = ["arrived", "late", "no_show"];
   return (
     <Card className={cn("p-3 space-y-2", !v.attendance && "border-orange-300")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
