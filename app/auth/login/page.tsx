@@ -69,7 +69,13 @@ export default function LoginPage() {
 
       // 📱 back to where the user was going (only our own paths)
       const next = new URLSearchParams(window.location.search).get("next");
-      if (next && next[0] === "/" && next[1] !== "/" && next[1] !== String.fromCharCode(92) && !next.startsWith("/auth")) redirectPath = next;
+      // parsed by the browser itself, so tricks like "/\evil.com" or "/%09/evil.com" can't leave the site (review 07.12 #2)
+      if (next) {
+        try {
+          const u = new URL(next, window.location.origin);
+          if (u.origin === window.location.origin && !u.pathname.startsWith("/auth")) redirectPath = u.pathname + u.search;
+        } catch { /* ignore a broken next */ }
+      }
       console.log("[v0] Redirecting to:", redirectPath);
       router.push(redirectPath);
       router.refresh();

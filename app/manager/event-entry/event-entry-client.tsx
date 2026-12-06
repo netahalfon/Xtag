@@ -121,25 +121,44 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
   const [sent, setSent] = useState<{ shifts: number; flagged: number } | null>(null);
   const [confirm, setConfirm] = useState(false);
 
-  const touched = useRef(new Set<string>());
+  // ✍️ per row: only the FIELDS the manager changed. Everything else (QR check-in times, walk-ins) always comes
+  // fresh from the server, so a save/send never overwrites a scan with a stale value (review 07.12 #1)
+  const touched = useRef(new Map<string, Set<keyof RosterRowInput>>());
   const [qr, setQr] = useState(false);
   const set = (id: string, patch: Partial<RosterRowInput>) => {
-    touched.current.add(id);
+    const t = touched.current.get(id) || new Set<keyof RosterRowInput>();
+    (Object.keys(patch) as (keyof RosterRowInput)[]).forEach((k) => t.add(k));
+    touched.current.set(id, t);
     setRows((all) => ({ ...all, [id]: { ...all[id], ...patch } }));
     setMsg(null);
   };
-  // 📱 pull QR check-ins (and walk-ins) into the form, without touching rows the manager already edited
+  const merge = (fresh: Roster, all: Record<string, RosterRowInput>) => {
+    const o: Record<string, RosterRowInput> = {};
+    fresh.rows.forEach((x) => {
+      const base = initRow(x), cur = all[x.id], t = touched.current.get(x.id);
+      if (cur && t) t.forEach((k) => { (base as any)[k] = cur[k]; });
+      o[x.id] = base;
+    });
+    return o;
+  };
+  // 📱 pull QR check-ins (and walk-ins) into the form, keeping only what the manager typed
   const pull = async () => {
     try {
       const fresh = (await listRostersAction()).find((x) => x.id === roster.id);
       if (!fresh) return;
       onSaved(fresh);
-      setRows((all) => {
-        const o: Record<string, RosterRowInput> = {};
-        fresh.rows.forEach((x) => { o[x.id] = touched.current.has(x.id) && all[x.id] ? all[x.id] : initRow(x); });
-        return o;
-      });
+      setRows((all) => merge(fresh, all));
     } catch { /* keep what we have */ }
+  };
+  // right before save/send: the freshest server rows + the manager's own edits
+  const freshList = async (): Promise<RosterRowInput[]> => {
+    try {
+      const fresh = (await listRostersAction()).find((x) => x.id === roster.id);
+      if (!fresh) return Object.values(rows);
+      const m = merge(fresh, rows);
+      setRows(m);
+      return Object.values(m);
+    } catch { return Object.values(rows); }
   };
   const list = Object.values(rows);
   const missing = roster.rows.filter((r) => !rows[r.id]?.attendance).length;
@@ -164,7 +183,7 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
 
   const save = async () => {
     setBusy("save");
-    try { onSaved(await saveRosterAction(roster.id, list)); setMsg({ ok: true, text: "✓ נשמר (עוד לא נשלח למשכורות)" }); }
+    try { onSaved(await saveRosterAction(roster.id, await freshList())); setMsg({ ok: true, text: "✓ נשמר (עוד לא נשלח למשכורות)" }); }
     catch (e: any) { setMsg({ ok: false, text: e?.message || "לא נשמר" }); }
     finally { setBusy(""); }
   };
@@ -172,7 +191,7 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
   const send = async () => {
     setConfirm(false);
     setBusy("send");
-    try { setSent(await submitRosterAction(roster.id, list)); }
+    try { setSent(await submitRosterAction(roster.id, await freshList())); }
     catch (e: any) { setMsg({ ok: false, text: e?.message || "לא נשלח" }); }
     finally { setBusy(""); }
   };
@@ -249,11 +268,15 @@ function CrewRow({ r, v, workers, self, onChange }: { r: RosterRow; v: RosterRow
   const came = CAME.includes(v.attendance as Attendance);
   const options: Attendance[] = ["arrived", "late", "early", "no_show"];
   // late → the start hour must be filled again; released early → the end hour
-  const pick = (a: Attendance) => onChange({
-    attendance: a,
-    actual_start: a === "late" ? "" : v.attendance === "late" ? r.planned_start : v.actual_start,
-    actual_end: a === "early" ? "" : v.attendance === "early" ? r.planned_end : v.actual_end,
-  });
+  // only the fields that really change go into the patch (so a QR time stays "server-owned")
+  const pick = (a: Attendance) => {
+    const s = a === "late" ? "" : v.attendance === "late" ? r.planned_start : v.actual_start;
+    const e = a === "early" ? "" : v.attendance === "early" ? r.planned_end : v.actual_end;
+    const p: Partial<RosterRowInput> = { attendance: a };
+    if (s !== v.actual_start) p.actual_start = s;
+    if (e !== v.actual_end) p.actual_end = e;
+    onChange(p);
+  };
   return (
     <Card className={cn("p-3 space-y-2", !v.attendance && "border-orange-300")}>
       <div className="flex flex-wrap items-center justify-between gap-2">

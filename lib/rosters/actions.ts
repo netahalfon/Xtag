@@ -70,10 +70,23 @@ export async function submitRosterAction(rosterId: string, rows: RosterRowInput[
       if (REVIEW_REQUIRED.includes(x.rating) && !(x.review || "").trim()) throw new Error(`${r.full_name || "עובד/ת"}: בדירוג הזה צריך משפט על העבודה.`);
     }
 
-    const toShift = rows.filter((x) => {
-      const r = byId.get(x.id);
-      return r && CAME.includes(x.attendance || "") && !r.has_shift;
-    });
+    // one shift per worker per event: a walk-in (QR extra) row and a crew row of the same person → keep the crew row
+    // (review 07.12 #4); a worker who already has a shift from another row of this event is skipped too
+    const already = new Set(roster.rows.filter((r) => r.has_shift && r.worker_id).map((r) => r.worker_id as string));
+    const seen = new Set<string>();
+    const toShift = rows
+      .filter((x) => {
+        const r = byId.get(x.id);
+        return r && CAME.includes(x.attendance || "") && !r.has_shift;
+      })
+      .sort((a, b) => Number(!!byId.get(a.id)!.is_extra) - Number(!!byId.get(b.id)!.is_extra))
+      .filter((x) => {
+        const wid = byId.get(x.id)!.worker_id || x.worker_id;
+        if (!wid) return true; // caught by the check below
+        if (already.has(wid) || seen.has(wid)) return false;
+        seen.add(wid);
+        return true;
+      });
     for (const x of toShift) {
       const r = byId.get(x.id)!;
       if (!(r.worker_id || x.worker_id)) throw new Error(`${r.full_name || "עובד/ת"}: לא רשום/ה בפורטל. לבחור עובד/ת מהרשימה.`);
