@@ -5,16 +5,21 @@
 // (same pay rules, same mails, status pending → admin approves).
 import { createClient } from "@/lib/supabase/server";
 import { createShiftsAction } from "@/app/manager/add-shifts/actions";
-import type { Roster, RosterRowInput } from "./types";
+import type { Roster, RosterRowInput, WorkerHistory } from "./types";
 
 function heError(msg: string) {
   if (/already submitted/.test(msg)) return "האירוע הזה כבר נשלח למשכורות.";
   if (/forbidden/.test(msg)) return "רק מנהל/ת הצוות של האירוע או משרד יכולים למלא אותו.";
   if (/not claimed/.test(msg)) return "השליחה נקטעה. לרענן ולנסות שוב.";
+  if (/rating required/.test(msg)) return "חסר דירוג ⭐ למי שהגיע/ה.";
+  if (/review required/.test(msg)) return "בדירוג של 1, 2 או 5 כוכבים צריך משפט על העבודה.";
   return msg;
 }
 
 const HHMM = /^\d{1,2}:\d{2}$/;
+const CAME = ["arrived", "late", "early"];
+const mins = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const REVIEW_REQUIRED = [1, 2, 5];
 
 export async function listRostersAction(): Promise<Roster[]> {
   const supabase = await createClient();
@@ -48,10 +53,23 @@ export async function submitRosterAction(rosterId: string, rows: RosterRowInput[
   try {
     const missing = roster.rows.filter((r) => !rows.find((x) => x.id === r.id)?.attendance);
     if (missing.length) throw new Error(`חסר סימון נוכחות ל-${missing.length} מהצוות.`);
+    // ⭐ checked here too, before any shift is created (the RPC checks again on finish)
+    for (const x of rows) {
+      const r = byId.get(x.id);
+      if (!r || !CAME.includes(x.attendance || "")) continue;
+      // late → the hour they started; released early → the hour they finished (the pay follows the real hours)
+      if (x.attendance === "late" && (!x.actual_start || !HHMM.test(x.actual_start) || x.actual_start === r.planned_start))
+        throw new Error(`${r.full_name || "עובד/ת"}: איחר/ה — לציין באיזו שעה התחיל/ה.`);
+      if (x.attendance === "early" && (!x.actual_end || !HHMM.test(x.actual_end) || x.actual_end === r.planned_end))
+        throw new Error(`${r.full_name || "עובד/ת"}: שוחרר/ה מוקדם — לציין באיזו שעה סיים/ה.`);
+      if ((r.worker_id || x.worker_id) === auth.user.id) continue;
+      if (!x.rating) throw new Error(`${r.full_name || "עובד/ת"}: חסר דירוג ⭐.`);
+      if (REVIEW_REQUIRED.includes(x.rating) && !(x.review || "").trim()) throw new Error(`${r.full_name || "עובד/ת"}: בדירוג הזה צריך משפט על העבודה.`);
+    }
 
     const toShift = rows.filter((x) => {
       const r = byId.get(x.id);
-      return r && (x.attendance === "arrived" || x.attendance === "late") && !r.has_shift;
+      return r && CAME.includes(x.attendance || "") && !r.has_shift;
     });
     for (const x of toShift) {
       const r = byId.get(x.id)!;
@@ -73,7 +91,9 @@ export async function submitRosterAction(rosterId: string, rows: RosterRowInput[
         assignedWorkers: toShift.map((x) => {
           const r = byId.get(x.id)!;
           const notes = [
-            x.attendance === "late" ? `⏰ איחור${x.late_min ? ` ${x.late_min} דק'` : ""}` : "",
+            x.attendance === "late" && x.actual_start && r.planned_start && mins(x.actual_start) > mins(r.planned_start)
+              ? `⏰ איחור ${mins(x.actual_start) - mins(r.planned_start)} דק'` : x.attendance === "late" ? "⏰ איחור" : "",
+            x.attendance === "early" ? `🏁 שוחרר/ה מוקדם ב-${x.actual_end}` : "",
             (x.note || "").trim(),
             "📋 מהצוות באקדמיה",
           ].filter(Boolean).join(" · ");
@@ -100,4 +120,12 @@ export async function submitRosterAction(rosterId: string, rows: RosterRowInput[
     await supabase.rpc("roster_release", { p_roster: rosterId });
     throw new Error(heError(e?.message || "לא נשלח"));
   }
+}
+
+/** ⭐ Admin only (the RPC checks): a worker's score + every sent event with its rating and review. */
+export async function workerHistoryAction(workerId: string): Promise<WorkerHistory> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("worker_history", { p_worker: workerId });
+  if (error) throw new Error(heError(error.message));
+  return (data ?? { score: null, events: [] }) as WorkerHistory;
 }

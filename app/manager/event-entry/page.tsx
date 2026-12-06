@@ -28,6 +28,7 @@ export default async function EventEntryPage() {
       rosters={(rosters ?? []) as Roster[]}
       workers={(workers ?? []) as any[]}
       isAdmin={me.role === "admin"}
+      meId={user.id}
       loadError={error ? error.message : null}
     />
   );

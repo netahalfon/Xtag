@@ -11,13 +11,20 @@ import { WorkerCombobox } from "../add-shifts/worker-combobox";
 import { BlacklistBadge } from "@/components/blacklist-control";
 import { ATTENDANCE_LABELS, type Attendance, type Roster, type RosterRow, type RosterRowInput } from "@/lib/rosters/types";
 import { listRostersAction, saveRosterAction, submitRosterAction } from "@/lib/rosters/actions";
+import { REVIEW_REQUIRED, STARS } from "@/lib/rosters/ratings";
 
 type Worker = { id: string; email: string; full_name: string; employee_number?: string | null };
-type Props = { rosters: Roster[]; workers: Worker[]; isAdmin: boolean; loadError: string | null };
+type Props = { rosters: Roster[]; workers: Worker[]; isAdmin: boolean; meId: string; loadError: string | null };
 
 const fmtDate = (d: string) => {
   const [y, m, day] = d.split("-");
   return `${day}.${m}.${y}`;
+};
+const CAME: Attendance[] = ["arrived", "late", "early"];
+const lateMin = (plan: string | null, real: string) => {
+  if (!plan || !/^\d{1,2}:\d{2}$/.test(real)) return null;
+  const m = (t: string) => +t.split(":")[0] * 60 + +t.split(":")[1];
+  return Math.max(0, m(real) - m(plan)) || null;
 };
 const isToday = (d: string) => d === new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
 
@@ -32,12 +39,14 @@ function initRows(r: Roster): Record<string, RosterRowInput> {
       actual_start: x.actual_start ?? x.planned_start,
       actual_end: x.actual_end ?? x.planned_end,
       note: x.note ?? "",
+      rating: x.rating ?? null,
+      review: x.review ?? "",
     };
   });
   return o;
 }
 
-export default function EventEntryClient({ rosters: initial, workers, isAdmin, loadError }: Props) {
+export default function EventEntryClient({ rosters: initial, workers, isAdmin, meId, loadError }: Props) {
   const [rosters, setRosters] = useState<Roster[]>(initial);
   const [openId, setOpenId] = useState<string | null>(null);
   const open = rosters.find((r) => r.id === openId) || null;
@@ -49,7 +58,7 @@ export default function EventEntryClient({ rosters: initial, workers, isAdmin, l
   };
 
   if (open) {
-    return <RosterForm key={open.id} roster={open} workers={workers} isAdmin={isAdmin}
+    return <RosterForm key={open.id} roster={open} workers={workers} isAdmin={isAdmin} meId={meId}
       onBack={() => { setOpenId(null); refresh(); }} onSaved={(r) => setRosters((all) => all.map((x) => (x.id === r.id ? r : x)))} />;
   }
 
@@ -98,8 +107,8 @@ export default function EventEntryClient({ rosters: initial, workers, isAdmin, l
   );
 }
 
-function RosterForm({ roster, workers, isAdmin, onBack, onSaved }: {
-  roster: Roster; workers: Worker[]; isAdmin: boolean; onBack: () => void; onSaved: (r: Roster) => void;
+function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
+  roster: Roster; workers: Worker[]; isAdmin: boolean; meId: string; onBack: () => void; onSaved: (r: Roster) => void;
 }) {
   const [rows, setRows] = useState<Record<string, RosterRowInput>>(() => initRows(roster));
   const [busy, setBusy] = useState<"" | "save" | "send">("");
@@ -113,6 +122,18 @@ function RosterForm({ roster, workers, isAdmin, onBack, onSaved }: {
   };
   const list = Object.values(rows);
   const missing = roster.rows.filter((r) => !rows[r.id]?.attendance).length;
+  // ⭐ whoever came gets stars (not yourself); 1, 2 and 5 stars need a sentence on the work
+  const isSelf = (r: RosterRow) => (r.worker_id || rows[r.id]?.worker_id) === meId;
+  const cameRow = (r: RosterRow) => CAME.includes(rows[r.id]?.attendance as Attendance);
+  const unrated = roster.rows.filter((r) => cameRow(r) && !isSelf(r) && !rows[r.id]?.rating).length;
+  const noReview = roster.rows.filter((r) => cameRow(r) && REVIEW_REQUIRED.includes(rows[r.id]?.rating || 0) && !(rows[r.id]?.review || "").trim()).length;
+  // late → the start hour, released early → the end hour (the pay follows them)
+  const noHour = roster.rows.filter((r) => {
+    const v = rows[r.id];
+    return (v?.attendance === "late" && (!v.actual_start || v.actual_start === r.planned_start)) ||
+      (v?.attendance === "early" && (!v.actual_end || v.actual_end === r.planned_end));
+  }).length;
+  const blocked = missing + unrated + noReview + noHour;
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
     list.forEach((x) => { if (x.attendance) c[x.attendance] = (c[x.attendance] || 0) + 1; });
@@ -140,7 +161,7 @@ function RosterForm({ roster, workers, isAdmin, onBack, onSaved }: {
         <div className="text-5xl">✅</div>
         <h2 className="text-xl font-bold">נשלח למשכורות</h2>
         <p>{sent.shifts} משמרות נוצרו וממתינות לאישור משרד.</p>
-        {sent.flagged ? <p className="text-amber-800">⚠️ {sent.flagged} שלא הגיעו סומנו "לבדוק" ברשימה השחורה.</p> : null}
+        {sent.flagged ? <p className="text-amber-800">⚠️ {sent.flagged} סומנו "לבדוק" ברשימה השחורה.</p> : null}
         <Button onClick={onBack} className="bg-orange-600 hover:bg-orange-700 text-white">חזרה לאירועים</Button>
       </div>
     );
@@ -156,22 +177,25 @@ function RosterForm({ roster, workers, isAdmin, onBack, onSaved }: {
         </div>
         <div className="mt-1 text-sm">
           {(Object.keys(ATTENDANCE_LABELS) as Attendance[]).map((a) => (counts[a] ? <span key={a} className="me-3">{ATTENDANCE_LABELS[a]} {counts[a]}</span> : null))}
-          {missing ? <span className="text-red-700">חסר סימון: {missing}</span> : null}
+          {missing ? <span className="text-red-700 me-3">חסר סימון: {missing}</span> : null}
+          {unrated ? <span className="text-red-700 me-3">חסר דירוג: {unrated}</span> : null}
+          {noReview ? <span className="text-red-700 me-3">חסר משפט על העבודה: {noReview}</span> : null}
+          {noHour ? <span className="text-red-700">חסרה שעה (איחור / שחרור מוקדם): {noHour}</span> : null}
         </div>
       </div>
 
       {roster.rows.map((r) => (
-        <CrewRow key={r.id} r={r} v={rows[r.id]} workers={workers} onChange={(p) => set(r.id, p)} />
+        <CrewRow key={r.id} r={r} v={rows[r.id]} workers={workers} self={isSelf(r)} onChange={(p) => set(r.id, p)} />
       ))}
 
       {msg ? <div className={cn("rounded-md p-3 text-sm", msg.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800")}>{msg.text}</div> : null}
 
       <div className="sticky bottom-0 flex flex-wrap gap-2 border-t bg-white py-3">
         <Button variant="outline" disabled={!!busy} onClick={save}>{busy === "save" ? "שומר…" : "💾 שמירה (בלי לשלוח)"}</Button>
-        <Button disabled={!!busy || missing > 0} onClick={() => setConfirm(true)} className="bg-orange-600 hover:bg-orange-700 text-white">
+        <Button disabled={!!busy || blocked > 0} onClick={() => setConfirm(true)} className="bg-orange-600 hover:bg-orange-700 text-white">
           {busy === "send" ? "שולח…" : "📤 שליחה למשכורות"}
         </Button>
-        {missing ? <span className="self-center text-xs text-gray-600">כדי לשלוח צריך לסמן את כל הצוות.</span> : null}
+        {blocked ? <span className="self-center text-xs text-gray-600">כדי לשלוח: לסמן את כל הצוות, לדרג את מי שהגיע/ה ולמלא את השעות החסרות.</span> : null}
       </div>
 
       {confirm ? (
@@ -179,7 +203,7 @@ function RosterForm({ roster, workers, isAdmin, onBack, onSaved }: {
           <Card className="max-w-md p-5 space-y-3 text-black" onClick={(e) => e.stopPropagation()}>
             <h3 className="font-bold">לשלוח למשכורות?</h3>
             <p className="text-sm">
-              ייווצרו משמרות למי שהגיע/ה או איחר/ה ({(counts.arrived || 0) + (counts.late || 0)}), ממתינות לאישור משרד.
+              ייווצרו משמרות למי שהגיע/ה ({(counts.arrived || 0) + (counts.late || 0) + (counts.early || 0)}) לפי השעות בפועל, ממתינות לאישור משרד.
               {counts.no_show ? ` ${counts.no_show} שלא הגיעו יסומנו ⚠️ "לבדוק" ברשימה השחורה.` : ""}
               {" "}אחרי השליחה אי אפשר לשלוח שוב את האירוע הזה.
             </p>
@@ -194,9 +218,15 @@ function RosterForm({ roster, workers, isAdmin, onBack, onSaved }: {
   );
 }
 
-function CrewRow({ r, v, workers, onChange }: { r: RosterRow; v: RosterRowInput; workers: Worker[]; onChange: (p: Partial<RosterRowInput>) => void }) {
-  const came = v.attendance === "arrived" || v.attendance === "late";
-  const options: Attendance[] = ["arrived", "late", "no_show"];
+function CrewRow({ r, v, workers, self, onChange }: { r: RosterRow; v: RosterRowInput; workers: Worker[]; self: boolean; onChange: (p: Partial<RosterRowInput>) => void }) {
+  const came = CAME.includes(v.attendance as Attendance);
+  const options: Attendance[] = ["arrived", "late", "early", "no_show"];
+  // late → the start hour must be filled again; released early → the end hour
+  const pick = (a: Attendance) => onChange({
+    attendance: a,
+    actual_start: a === "late" ? "" : v.attendance === "late" ? r.planned_start : v.actual_start,
+    actual_end: a === "early" ? "" : v.attendance === "early" ? r.planned_end : v.actual_end,
+  });
   return (
     <Card className={cn("p-3 space-y-2", !v.attendance && "border-orange-300")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -210,7 +240,7 @@ function CrewRow({ r, v, workers, onChange }: { r: RosterRow; v: RosterRowInput;
         </div>
         <div className="flex flex-wrap gap-1">
           {options.map((a) => (
-            <button key={a} type="button" onClick={() => onChange({ attendance: a })}
+            <button key={a} type="button" onClick={() => pick(a)}
               className={cn("rounded-full border px-3 py-1 text-sm",
                 v.attendance === a ? "border-orange-600 bg-orange-600 text-white" : "border-gray-300 bg-white hover:bg-gray-50")}>
               {ATTENDANCE_LABELS[a]}
@@ -231,23 +261,47 @@ function CrewRow({ r, v, workers, onChange }: { r: RosterRow; v: RosterRowInput;
 
       {came ? (
         <div className="flex flex-wrap items-end gap-2 text-sm">
-          <label className="space-y-1"><div className="text-xs text-gray-600">התחלה</div>
-            <Input type="time" value={v.actual_start || ""} onChange={(e) => onChange({ actual_start: e.target.value })} className="w-28" /></label>
-          <label className="space-y-1"><div className="text-xs text-gray-600">סיום</div>
-            <Input type="time" value={v.actual_end || ""} onChange={(e) => onChange({ actual_end: e.target.value })} className="w-28" /></label>
-          {v.attendance === "late" ? (
-            <label className="space-y-1"><div className="text-xs text-gray-600">איחור (דקות)</div>
-              <Input type="number" min={0} max={600} value={v.late_min ?? ""} onChange={(e) => onChange({ late_min: e.target.value === "" ? null : Number(e.target.value) })} className="w-24" /></label>
-          ) : null}
+          <label className="space-y-1"><div className={cn("text-xs", v.attendance === "late" ? "font-semibold text-red-700" : "text-gray-600")}>{v.attendance === "late" ? "באיזו שעה התחיל/ה?" : "התחלה"}</div>
+            <Input type="time" value={v.actual_start || ""} onChange={(e) => onChange({ actual_start: e.target.value, late_min: lateMin(r.planned_start, e.target.value) })}
+              className={cn("w-28", v.attendance === "late" && (!v.actual_start || v.actual_start === r.planned_start) && "border-red-400")} /></label>
+          <label className="space-y-1"><div className={cn("text-xs", v.attendance === "early" ? "font-semibold text-red-700" : "text-gray-600")}>{v.attendance === "early" ? "באיזו שעה סיים/ה?" : "סיום"}</div>
+            <Input type="time" value={v.actual_end || ""} onChange={(e) => onChange({ actual_end: e.target.value })}
+              className={cn("w-28", v.attendance === "early" && (!v.actual_end || v.actual_end === r.planned_end) && "border-red-400")} /></label>
         </div>
       ) : null}
+      {came && self ? <div className="text-xs text-gray-600">את/ה לא מדרג/ת את עצמך.</div> : null}
+      {came && !self ? <StarPicker v={v} onChange={onChange} /> : null}
       {v.attendance === "no_show" ? (
         <div className="text-xs text-amber-800">יסומן/תסומן אוטומטית ⚠️ "לבדוק" ברשימה השחורה בשליחה.</div>
       ) : null}
-      {v.attendance ? (
+      {v.attendance && !(came && !self) ? (
         <Input value={v.note || ""} maxLength={300} onChange={(e) => onChange({ note: e.target.value })}
           placeholder="הערה (רק משרד רואה)" className="text-sm" />
       ) : null}
     </Card>
+  );
+}
+
+// ⭐ 06.12 (Tamuz): the "דלפק" scale — tap the stars, the name shows; a sentence on the work (required for 1, 2, 5).
+function StarPicker({ v, onChange }: { v: RosterRowInput; onChange: (p: Partial<RosterRowInput>) => void }) {
+  const rating = v.rating || 0;
+  const must = REVIEW_REQUIRED.includes(rating);
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-2">
+        <div className="flex">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button key={n} type="button" aria-label={STARS[n as 1].name} title={STARS[n as 1].name} onClick={() => onChange({ rating: n })}
+              className={cn("px-0.5 text-2xl leading-none transition-opacity", n <= rating ? "opacity-100" : "opacity-25 grayscale hover:opacity-60")}>⭐</button>
+          ))}
+        </div>
+        <span className={cn("text-sm", rating ? "font-semibold" : "text-orange-700")}>{rating ? STARS[rating as 1].name : "לדרג"}</span>
+      </div>
+      {rating ? (
+        <Input value={v.review || ""} maxLength={400} onChange={(e) => onChange({ review: e.target.value })}
+          placeholder={must ? "משפט על העבודה (חובה)" : "משפט על העבודה"}
+          className={cn("text-sm", must && !(v.review || "").trim() && "border-red-400")} />
+      ) : null}
+    </div>
   );
 }

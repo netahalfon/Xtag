@@ -8,6 +8,7 @@ import type { User } from "@/types/user"
 import { WorkerDetails } from "./worker-details"
 import { BlacklistBadge, BlacklistControl } from "@/components/blacklist-control"
 import type { BlacklistMark } from "@/lib/blacklist/types"
+import { WorkerRatingCard } from "@/components/worker-rating-card"
 
 const roleLabels: Record<User["role"], string> = {
   worker: "עובד",
@@ -55,7 +56,11 @@ export function AllWorkers({ users, blacklist = [] }: AllWorkersProps) {
   if (selectedUser) {
     return (
       <>
-        <div dir="rtl" className="mx-auto max-w-7xl px-6 pt-6">
+        <div dir="rtl" className="mx-auto max-w-7xl px-6 pt-6 space-y-4">
+          <div className="rounded-lg border border-orange-200 bg-orange-50/40 p-4">
+            <div className="mb-2 font-semibold text-black">⭐ דירוג ואירועים (רק משרד רואה)</div>
+            <WorkerRatingCard workerId={selectedUser.id} />
+          </div>
           <div className="rounded-lg border border-red-200 bg-red-50/40 p-4">
             <div className="mb-2 font-semibold text-black">⛔ רשימה שחורה - צוות</div>
             <BlacklistControl workerId={selectedUser.id} mark={markByWorker.get(selectedUser.id)} isAdmin onChange={setMarks} />

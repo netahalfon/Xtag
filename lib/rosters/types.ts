@@ -1,9 +1,10 @@
 // 📋 06.12 (Tamuz): event crew from the Academy calendar → attendance → shifts (wave 2).
-export type Attendance = "arrived" | "late" | "no_show" | "not_needed";
+export type Attendance = "arrived" | "late" | "early" | "no_show" | "not_needed";
 
 export const ATTENDANCE_LABELS: Record<Attendance, string> = {
   arrived: "✅ הגיע/ה",
   late: "⏰ איחר/ה",
+  early: "🏁 שוחרר/ה מוקדם",
   no_show: "❌ לא הגיע/ה",
   not_needed: "➖ לא נדרש/ה",
 };
@@ -25,6 +26,8 @@ export type RosterRow = {
   actual_start: string | null;
   actual_end: string | null;
   note: string | null;
+  rating: number | null; // ⭐ wave 3
+  review: string | null;
   bl_level: "block" | "check" | null;
   has_shift: boolean;
 };
@@ -50,4 +53,21 @@ export type RosterRowInput = {
   actual_start?: string | null;
   actual_end?: string | null;
   note?: string | null;
+  rating?: number | null; // ⭐ 1–5, whoever came (not yourself)
+  review?: string | null; // required for 1, 2 and 5 stars
+};
+
+/** ⭐ wave 3: the worker card (admin). */
+export type WorkerScore = {
+  events: number; arrived: number; late: number; no_show: number;
+  reliability: number | null; rated: number; avg_rating: number | null;
+  tier: "top" | "regular" | "new" | "low";
+};
+export type WorkerHistory = {
+  score: WorkerScore | null;
+  events: {
+    event_name: string; event_date: string; role_label: string; attendance: Attendance | null; late_min: number | null;
+    rating: number | null; review: string | null; note: string | null; actual_start: string | null; actual_end: string | null;
+    rated_by_name: string | null; submitted_by_name: string | null;
+  }[];
 };
