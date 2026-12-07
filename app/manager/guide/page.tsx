@@ -26,10 +26,28 @@ export default async function ManagerGuidePage() {
         <div>משחררים עובד/ת <b>רק</b> אחרי שהראה/תה לך במסך הטלפון <b>מסך ירוק: "✅ סיימת · אפשר להשתחרר"</b>.</div>
       </div>
 
+      {/* 📲 07.12 (Tamuz): install the portal as an app — computer + phone, once per device */}
+      <section className="rounded-xl border-2 border-orange-300 bg-orange-50 p-4">
+        <h2 className="mb-2 text-lg font-bold">📲 XTAG כאפליקציה (פעם אחת, דקה)</h2>
+        <p className="mb-2 text-sm text-gray-700">נפתח בלחיצה אחת, בחלון משלו, ונשארים מחוברים.</p>
+        <div className="font-semibold">💻 במחשב</div>
+        <ul className="list-disc space-y-1 ps-5 pe-0 mb-2">
+          <li><b>Chrome:</b> נכנסים לפורטל ← מימין בשורת הכתובת אייקון התקנה (מסך עם חץ קטן) ← <b>"התקן"</b>.
+            אם האייקון לא מופיע: תפריט ⋮ ← <b>"העברה, שמירה ושיתוף"</b> ← <b>"התקנת הדף כאפליקציה"</b>.</li>
+          <li><b>Edge:</b> תפריט ⋯ ← <b>"אפליקציות"</b> ← <b>"התקן אתר זה כאפליקציה"</b>.</li>
+          <li><b>Safari במק:</b> תפריט "קובץ" ← <b>"הוסף ל-Dock"</b>.</li>
+          <li>אחר כך: קליק ימני על אייקון XTAG בשורת המשימות ← <b>"הצמד לשורת המשימות"</b>.</li>
+        </ul>
+        <div className="font-semibold">📱 בטלפון</div>
+        <ul className="list-disc space-y-1 ps-5 pe-0 mb-0">
+          <li><b>אייפון:</b> פותחים את הפורטל <b>בספארי</b> ← כפתור השיתוף ← <b>"הוסף למסך הבית"</b>.</li>
+          <li><b>אנדרואיד:</b> Chrome ← תפריט ⋮ ← <b>"הוספה למסך הבית"</b> (או "התקנת אפליקציה").</li>
+        </ul>
+      </section>
+
       <Step n={1} title="לפני האירוע">
-        <li>הצוות מגיע לבד מהשיבוץ באקדמיה, מהבוקר של יום האירוע.</li>
+        <li>הצוות מגיע לבד מהשיבוץ באקדמיה. מסך האירוע וה-QR נפתחים <b>מחצות של יום האירוע</b>.</li>
         <li>פותחים <Link href="/manager/event-entry" className="text-orange-700 underline">📋 הזנה מאירוע</Link> ← בוחרים את האירוע.</li>
-        <li>מומלץ: <b>XTAG במסך הבית</b> בטלפון (בכניסה לפורטל מופיעה הצעה), וכך הפורטל נפתח בלחיצה אחת.</li>
       </Step>
 
       <Step n={2} title="📍 בכניסה: QR">
