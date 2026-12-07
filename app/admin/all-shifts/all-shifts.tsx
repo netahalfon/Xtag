@@ -140,17 +140,17 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
   };
 
   return (
-    <div dir="rtl" className="min-h-screen bg-background p-6">
+    <div dir="rtl" className="min-h-screen bg-background p-3 sm:p-6">
       <div className="mx-auto max-w-450">
-        <h1 className="mb-8 text-3xl font-bold text-foreground">כל המשמרות</h1>
+        <h1 className="mb-4 sm:mb-8 text-2xl sm:text-3xl font-bold text-foreground">כל המשמרות</h1>
 
         {/* Search Input + Status Filter */}
-        <div className="mb-6 flex items-center gap-4">
-          <div className="relative flex-1">
+        <div className="mb-6 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+          <div className="relative w-full sm:flex-1">
             <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="text"
-              placeholder="   חיפוש לפי שם עובד או שם כנס..."
+              placeholder="חיפוש לפי שם עובד או שם כנס..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pr-10 border-input focus:border-orange-500 focus:ring-orange-500"
@@ -161,7 +161,7 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
             value={statusFilter}
             onValueChange={setStatusFilter}
           >
-            <SelectTrigger className="w-44 border-input focus:border-orange-500 focus:ring-orange-500">
+            <SelectTrigger className="w-full sm:w-44 border-input focus:border-orange-500 focus:ring-orange-500">
               <SelectValue placeholder="סינון לפי סטטוס" />
             </SelectTrigger>
             <SelectContent dir="rtl">
@@ -173,8 +173,53 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
           </Select>
         </div>
 
-        {/* Shifts Table */}
-        <div className="rounded-lg border border-border">
+        {/* 📱 07.12 (Tamuz): on a phone the 15-column table ran off the screen → cards instead (tap = details) */}
+        <div className="space-y-2 md:hidden">
+          {filteredShifts.length === 0 ? (
+            <div className="rounded-lg border p-6 text-center text-muted-foreground">לא נמצאו משמרות</div>
+          ) : (
+            filteredShifts.map((shift) => (
+              <div
+                key={shift.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => handleRowClick(shift)}
+                className="rounded-lg border bg-white p-3 active:bg-muted/50"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold truncate">{shift.worker?.full_name || "לא ידוע"}</div>
+                    <div className="text-sm text-muted-foreground truncate">{shift.event_name}</div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${statusStyles[shift.status]}`}>
+                      {statusLabels[shift.status]}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteClick(e, shift.id)}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-red-500 text-red-500"
+                      aria-label="מחק"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <span>📅 {formatILDate(shift.shift_date)}</span>
+                  <span dir="ltr">{shift.start_time.slice(0, 5)}–{shift.end_time.slice(0, 5)}</span>
+                  <span>{shift.total_hours.toFixed(2)} ש׳</span>
+                  <span className="font-bold">₪{shift.shift_pay_total.toFixed(2)}</span>
+                  <span className="rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-800">{roleLabels[shift.role]}</span>
+                </div>
+                {shift.notes?.trim() ? <div className="mt-1 text-xs text-muted-foreground truncate">📝 {shift.notes}</div> : null}
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Shifts Table (computer) */}
+        <div className="hidden md:block rounded-lg border border-border">
           <table className="table-fixed w-full caption-bottom text-sm">
             <TableHeader>
               <TableRow className="bg-muted">

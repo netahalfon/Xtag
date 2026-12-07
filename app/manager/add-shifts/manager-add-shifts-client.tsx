@@ -229,7 +229,7 @@ export default function ManagerAddShiftsClient({ workers, blacklist = [], isAdmi
   return (
     <div
       dir="rtl"
-      className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 p-4 md:p-8"
+      className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 p-3 md:p-8"
     >
       <div className="mx-auto max-w-4xl">
         <div className="mb-8">
@@ -251,7 +251,7 @@ export default function ManagerAddShiftsClient({ workers, blacklist = [], isAdmi
         {/* ✅ שימי לב: onSubmit הוא handleReview (פותח מודאל) */}
         <form onSubmit={handleReview} className="space-y-6">
           {/* Event Details Section (לוק V0) */}
-          <Card className="p-6 border-2 border-orange-100 dark:border-orange-900/30 bg-white dark:bg-slate-900">
+          <Card className="p-4 sm:p-6 border-2 border-orange-100 dark:border-orange-900/30 bg-white dark:bg-slate-900">
             <div className="flex items-center gap-2 mb-6">
               <div className="rounded-lg bg-orange-100 dark:bg-orange-900/30 p-2">
                 <Calendar className="h-5 w-5 text-orange-600 dark:text-orange-400" />
@@ -340,7 +340,7 @@ export default function ManagerAddShiftsClient({ workers, blacklist = [], isAdmi
           </Card>
 
           {/* Assigned Workers Section (לוק V0 + השגיאות שלך) */}
-          <Card className="p-6 border-2 border-orange-100 dark:border-orange-900/30 bg-white dark:bg-slate-900">
+          <Card className="p-4 sm:p-6 border-2 border-orange-100 dark:border-orange-900/30 bg-white dark:bg-slate-900">
             <div className="flex items-center gap-2 mb-6">
               <div className="rounded-lg bg-orange-100 dark:bg-orange-900/30 p-2">
                 <Users className="h-5 w-5 text-orange-600 dark:text-orange-400" />
@@ -355,7 +355,7 @@ export default function ManagerAddShiftsClient({ workers, blacklist = [], isAdmi
                 <div
                   key={index}
                   className={cn(
-                    "relative rounded-lg border-2 p-4 transition-all",
+                    "relative rounded-lg border-2 p-3 sm:p-4 transition-all",
                     "border-slate-200 dark:border-slate-700",
                     "hover:border-orange-200 dark:hover:border-orange-800",
                     "bg-slate-50 dark:bg-slate-800/50",
@@ -443,7 +443,7 @@ export default function ManagerAddShiftsClient({ workers, blacklist = [], isAdmi
                       >
                         <SelectTrigger
                           className={cn(
-                            "border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900",
+                            "w-full border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900",
                             workerErrors[index]?.includes("יש לבחור תפקיד") &&
                               "border-red-500 focus:ring-red-500",
                           )}
