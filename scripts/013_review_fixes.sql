@@ -9,6 +9,8 @@
 --  ·  exceptions: "hours gap" only for crew rows that have planned hours (walk-ins have none → were false alarms).
 --  ·  morning mail: really "from the start of last month", as the mail says.
 --  ·  office: one office day per worker per date, enforced by the DB too (two quick clicks can't create two).
+--  💰 Tamuz 07.12: early QR scan → paid from the planned start only (the real scan time stays visible).
+--  🎖️ Tamuz 07.12: promotion candidate = at least 10 ratings of ⭐5 (was 5).
 begin;
 
 create or replace function public.academy_roster_push(p_key text, p_rosters jsonb)
@@ -117,7 +119,9 @@ begin
     grace := coalesce((public.setting_('late_grace_min'))::int, 5);
     -- minutes on a 24h clock, normalised to -720..+719 (a 23:50 start scanned at 00:05 = 15 late, not -1425)
     late := ((public.hm_(t) - public.hm_(x.planned_start) + 720) % 1440 + 1440) % 1440 - 720;
-    update public.event_roster_rows set checkin_at = now(), actual_start = t,
+    -- 💰 Tamuz 07.12: pay starts at the planned start. An early scan is recorded (checkin_at) but pays from the planned hour
+    update public.event_roster_rows set checkin_at = now(),
+           actual_start = case when x.planned_start is not null and late < 0 then x.planned_start else t end,
            attendance = case when attendance in ('no_show', 'not_needed') or attendance is null
                              then case when late > grace then 'late' else 'arrived' end else attendance end,
            late_min = case when late > grace then late else late_min end
@@ -227,5 +231,8 @@ end; $$;
 -- one office day per worker per date (the RPC already checks; this closes the double-click race)
 create unique index if not exists shifts_office_one_per_day on public.shifts (worker_id, shift_date)
   where role = 'office' and status <> 'rejected';
+
+-- 🎖️ promotion threshold: 10 × ⭐5 (Tamuz 07.12)
+update public.app_settings set value = '10'::jsonb, updated_at = now() where key = 'promo_min_fives';
 
 commit;
