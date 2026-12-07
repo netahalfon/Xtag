@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { Menu, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, Menu, X } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
@@ -34,6 +34,45 @@ const navItemsAdmin = [
 ];
 
 type Role = "worker" | "manager" | "admin" | null;
+type Item = { name: string; href: string };
+
+// 🧭 07.12 (Tamuz): the admin menu was ~1,600px wide and pushed the whole page sideways.
+// On a computer the items are grouped: the worker's own items stay visible, the rest open from 2 short menus.
+const managerExtra = navItemsManager.slice(navItemsWorker.length);
+const adminExtra = navItemsAdmin.slice(navItemsManager.length);
+
+function NavDropdown({ label, items, pathname }: { label: string; items: Item[]; pathname: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { setOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", off);
+    return () => document.removeEventListener("mousedown", off);
+  }, [open]);
+  const active = items.some((i) => pathname === i.href || pathname.startsWith(i.href + "/"));
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
+        className={cn("inline-flex items-center gap-1 rounded-full px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors",
+          active || open ? "bg-orange-50 text-slate-900" : "text-slate-900 hover:bg-orange-50")}>
+        {label} <ChevronDown className={cn("h-4 w-4 transition-transform", open && "rotate-180")} />
+      </button>
+      {open ? (
+        <div dir="rtl" className="absolute end-0 top-full z-50 mt-1 min-w-48 rounded-xl border border-gray-200 bg-white p-1 shadow-lg">
+          {items.map((item) => (
+            <Link key={item.href} href={item.href}
+              className={cn("block rounded-lg px-3 py-2 text-sm no-underline whitespace-nowrap",
+                pathname === item.href ? "bg-orange-50 font-semibold text-slate-900" : "text-slate-900 hover:bg-orange-50")}>
+              {item.name}
+            </Link>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export function Navbar() {
   const pathname = usePathname();
@@ -130,13 +169,13 @@ export function Navbar() {
 
           {/* Desktop Navigation (single render) */}
           {user && (
-            <nav className="hidden md:flex flex-1 items-center justify-end gap-2">
-              {navItems.map((item) => (
+            <nav className="hidden md:flex min-w-0 flex-1 items-center justify-end gap-1">
+              {navItemsWorker.map((item) => (
                 <Link
                   key={item.name}
                   href={item.href}
                   className={cn(
-                    "inline-flex items-center justify-center rounded-full px-4 py-2 text-sm font-medium no-underline transition-colors whitespace-nowrap",
+                    "inline-flex items-center justify-center rounded-full px-3 py-2 text-sm font-medium no-underline transition-colors whitespace-nowrap",
                     pathname === item.href
                       ? "bg-orange-50 text-slate-900"
                       : "text-slate-900 hover:bg-orange-50"
@@ -145,10 +184,12 @@ export function Navbar() {
                   {item.name}
                 </Link>
               ))}
+              {role === "manager" || role === "admin" ? <NavDropdown label="📋 אירועים" items={managerExtra} pathname={pathname} /> : null}
+              {role === "admin" ? <NavDropdown label="⚙️ ניהול" items={adminExtra} pathname={pathname} /> : null}
 
               <button
                 onClick={handleLogoutButton}
-                className="rounded-full px-4 py-2 text-sm font-medium text-orange-600 border-2 border-orange-600 hover:bg-orange-600 hover:text-white transition-colors whitespace-nowrap"
+                className="ms-1 rounded-full px-4 py-2 text-sm font-medium text-orange-600 border-2 border-orange-600 hover:bg-orange-600 hover:text-white transition-colors whitespace-nowrap"
               >
                 התנתקות
               </button>
