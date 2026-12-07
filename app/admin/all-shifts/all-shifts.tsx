@@ -105,7 +105,8 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
   };
 
   const handleShiftSave = async (updatedShift: Shift) => {
-    await updateShift(updatedShift);
+    const res = await updateShift(updatedShift);
+    if (!res.ok) { window.alert(res.error); return; }
     setShifts((prevShifts) =>
       prevShifts.map((s) => (s.id === updatedShift.id ? updatedShift : s)),
     );
@@ -120,7 +121,8 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
 
   const handleDeleteConfirm = async () => {
     if (!shiftToDelete) return;
-    await deleteShift(shiftToDelete);
+    const res = await deleteShift(shiftToDelete);
+    if (!res.ok) { window.alert(res.error); setDeleteDialogOpen(false); setShiftToDelete(null); return; }
     setShifts((prevShifts) =>
       prevShifts.filter((shift) => shift.id !== shiftToDelete),
     );

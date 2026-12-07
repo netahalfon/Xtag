@@ -25,15 +25,19 @@ export default function CheckinClient({ rosterId, token, name }: { rosterId: str
   };
   const valid = /^[0-9a-f-]{36}$/i.test(rosterId) && /^[0-9a-f]{20}$/i.test(token);
 
+  const [early, setEarly] = useState(false);
   const go = async (kind: "in" | "out") => {
+    // 🏁 07.12 review: "סיימתי" ends the shift now — ask first (a wrong tap on arrival used to end it)
+    if (kind === "out" && !window.confirm("לסיים את המשמרת עכשיו?\nשעת הסיום תירשם עכשיו. לוחצים רק כשמנהל/ת הצוות שחרר/ה אותך.")) return;
     setBusy(true); setRes(null);
     try {
       const r = await checkinAction(rosterId, token, kind);
       if (r.kind === "in") {
         setRes({ ok: true, text: r.again ? `כבר נרשמת ב-${r.time} ✓` :
-          `📍 נרשמה הגעה ב-${r.time} · ${r.event}${r.late ? ` · איחור ${r.late} דק'` : ""}${r.extra ? " · (לא היית בשיבוץ — המנהל/ת יאשר/תאשר)" : ""}` });
+          `📍 נרשמה הגעה ב-${r.time} · ${r.event}${r.late ? ` · איחור ${r.late} דק'` : ""}${r.extra ? " · לא היית בשיבוץ: מנהל/ת הצוות צריך/ה לאשר שעבדת" : ""}` });
       } else {
         setOut(`${r.time} · ${r.event}${r.early ? " · לפני הזמן המתוכנן" : ""}`);
+        setEarly(!!r.early);
         setStage("note");
       }
     } catch (e: any) { setRes({ ok: false, text: e.message }); } finally { setBusy(false); }
@@ -56,6 +60,7 @@ export default function CheckinClient({ rosterId, token, name }: { rosterId: str
       {stage === "note" ? (
         <Card className="p-4 space-y-2 border-2 border-orange-400">
           <div className="font-semibold">🏁 סיום נרשם ב-{out}</div>
+          {early ? <div className="rounded-md bg-amber-50 p-2 text-sm text-amber-900">⚠️ זה לפני הסיום המתוכנן. אם לחצת בטעות: לספר עכשיו למנהל/ת הצוות.</div> : null}
           <div className="font-semibold">📝 שלב אחרון לפני השחרור: הערה למנהל/ת הצוות</div>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} rows={3} autoFocus
             placeholder="למשל: הגעתי מוקדם לעזור בהקמה / יצאתי לחצי שעה באישור / היה חסר ציוד"

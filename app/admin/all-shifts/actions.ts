@@ -76,7 +76,7 @@ export async function updateShift(updated: Shift) {
       shiftId: updated.id,
       error: error.message,
     });
-    throw new Error(error.message);
+    return { ok: false as const, error: /paid month locked/.test(error.message) ? "המשמרת כבר שולמה (דוח השכר של החודש הורד). אי אפשר לבטל את האישור או למחוק אותה." : "לא נשמר: " + error.message };
   }
 
   console.log("✅ updateShift: SUCCESS", {
@@ -100,7 +100,7 @@ export async function updateShift(updated: Shift) {
     console.error("[updateShift] notification failed:", mailErr);
   }
 
-  return { ok: true };
+  return { ok: true as const, error: "" };
 }
 
 // ✅ Delete shift (admin only)
@@ -124,7 +124,7 @@ export async function deleteShift(shiftId: string) {
       shiftId,
       error: error.message,
     });
-    throw new Error(error.message);
+    return { ok: false as const, error: /paid month locked/.test(error.message) ? "המשמרת כבר שולמה (דוח השכר של החודש הורד). אי אפשר לבטל את האישור או למחוק אותה." : "לא נשמר: " + error.message };
   }
 
   console.log("✅ deleteShift: SUCCESS", { shiftId });
@@ -140,5 +140,5 @@ export async function deleteShift(shiftId: string) {
     console.error("[deleteShift] notification failed:", mailErr);
   }
 
-  return { ok: true };
+  return { ok: true as const, error: "" };
 }

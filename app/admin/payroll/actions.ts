@@ -69,3 +69,22 @@ export async function getPayrollReport({
     totalShifts: Number(row.total_shifts ?? 0),
   }));
 }
+
+// 🔒 07.12 (deep review): downloading a finished month's payroll locks it. A shift approved after that goes to the
+// month it was approved in (so it's paid next time, never lost); a paid shift can't be un-approved. Returns, never throws.
+export type PayrollLock = { locked_at: string; by: string | null } | null;
+function monthStart(year: number, month: number) {
+  return `${year}-${String(month).padStart(2, "0")}-01`;
+}
+export async function getPayrollLock({ year, month }: { year: number; month: number }): Promise<PayrollLock> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("payroll_lock_info", { p_month: monthStart(year, month) });
+  if (error) return null;
+  return (data ?? null) as PayrollLock;
+}
+export async function lockPayrollMonth({ year, month }: { year: number; month: number }): Promise<{ lock: PayrollLock; error?: string }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("payroll_lock", { p_month: monthStart(year, month) });
+  if (error) return { lock: null, error: "לא הצלחתי לסגור את החודש: " + error.message };
+  return { lock: (data ?? null) as PayrollLock };
+}

@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { parkingAddAction, parkingEventsAction, type ParkingEvent } from "@/lib/ops/actions";
+import { receiptFormData } from "@/lib/compress-receipt";
 
 const fmt = (d: string) => d.split("-").reverse().join(".");
 const STATUS: Record<string, string> = { pending: "⏳ ממתין לאישור", approved: "✅ אושר", rejected: "❌ נדחה" };
@@ -19,7 +20,7 @@ export default function ParkingClient({ initial }: { initial: ParkingEvent[] }) 
     e.preventDefault();
     setBusy(true); setMsg(null);
     try {
-      await parkingAddAction(new FormData(e.currentTarget));
+      await parkingAddAction(await receiptFormData(e.currentTarget));
       setMsg({ ok: true, text: "נשלח ✓ המשרד יאשר ויתווסף למשכורת." });
       setOpen(null);
       setList(await parkingEventsAction());

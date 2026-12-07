@@ -89,6 +89,10 @@ export function PayrollReportClient({
   const [error, setError] = useState<string | null>(null);
 
   const years = getYearOptions();
+  // 🔒 a finished month is locked at its first download (07.12)
+  const [lock, setLock] = useState<{ locked_at: string; by: string | null } | null>(null);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+  const monthEnded = `${selectedYear}-${String(selectedMonth).padStart(2, "0")}-01` < today.slice(0, 7) + "-01";
 
   // Fetch data when year or month changes
   useEffect(() => {
@@ -104,6 +108,8 @@ export function PayrollReportClient({
           month: selectedMonth,
         });
         setRows(data);
+        const { getPayrollLock } = await import("./actions");
+        setLock(await getPayrollLock({ year: selectedYear, month: selectedMonth }));
       } catch (err) {
         setError(err instanceof Error ? err.message : "שגיאה בטעינת נתונים");
         setRows([]);
@@ -129,7 +135,16 @@ export function PayrollReportClient({
   );
 
   // Download CSV function
-  const downloadCSV = () => {
+  const downloadCSV = async () => {
+    if (monthEnded && !lock) {
+      if (!window.confirm(`הורדת הדוח סוגרת את ${HEBREW_MONTHS[selectedMonth - 1]} ${selectedYear} לתשלום.
+משמרת שתאושר מעכשיו לחודש הזה תיכנס לדוח של החודש שבו אושרה (לא תלך לאיבוד), ומשמרת ששולמה כבר לא תוכל לחזור ל"ממתין".
+להמשיך?`)) return;
+      const { lockPayrollMonth } = await import("./actions");
+      const r = await lockPayrollMonth({ year: selectedYear, month: selectedMonth });
+      if (r.error) { setError(r.error); return; }
+      setLock(r.lock);
+    }
     const headers = [
       "שם מלא",
       "טלפון",
@@ -253,6 +268,16 @@ export function PayrollReportClient({
             הורד CSV
           </Button>
         </div>
+
+        {lock ? (
+          <div className="rounded-lg border border-green-300 bg-green-50 p-3 text-sm text-green-900">
+            🔒 החודש נסגר לתשלום ב-{lock.locked_at}{lock.by ? ` (${lock.by})` : ""}. משמרות שאושרו אחרי זה מופיעות בדוח של החודש שבו אושרו.
+          </div>
+        ) : monthEnded ? (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            החודש הסתיים ועוד לא נסגר. הורדת ה-CSV תסגור אותו לתשלום.
+          </div>
+        ) : null}
 
         {/* Error State */}
         {error && (

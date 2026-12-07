@@ -14,6 +14,7 @@ import { listRostersAction, saveRosterAction, submitRosterAction } from "@/lib/r
 import { REVIEW_REQUIRED, STARS } from "@/lib/rosters/ratings";
 import { rosterQrAction, parkingAddAction, parkingEventsAction, type ParkingEvent } from "@/lib/ops/actions";
 import qrcode from "@/lib/vendor/qrcode-generator";
+import { receiptFormData } from "@/lib/compress-receipt";
 
 type Worker = { id: string; email: string; full_name: string; employee_number?: string | null };
 type Props = { rosters: Roster[]; workers: Worker[]; isAdmin: boolean; meId: string; loadError: string | null };
@@ -115,19 +116,53 @@ export default function EventEntryClient({ rosters: initial, workers, isAdmin, m
 function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
   roster: Roster; workers: Worker[]; isAdmin: boolean; meId: string; onBack: () => void; onSaved: (r: Roster) => void;
 }) {
-  const [rows, setRows] = useState<Record<string, RosterRowInput>>(() => initRows(roster));
+  // ✍️ per row: only the FIELDS the manager changed. Everything else (QR check-in times, walk-ins) always comes
+  // fresh from the server, so a save/send never overwrites a scan with a stale value (review 07.12 #1)
+  const touched = useRef(new Map<string, Set<keyof RosterRowInput>>());
+  // 💾 07.12 deep review: what the manager marked is also kept on the phone (a draft) until it's saved, so a reload,
+  // a switch to WhatsApp or the camera for the parking receipt never loses it
+  const draftKey = `xtag_roster_draft_${roster.id}`;
+  const [restored, setRestored] = useState(0);
+  const [rows, setRows] = useState<Record<string, RosterRowInput>>(() => {
+    const o = initRows(roster);
+    try {
+      const d = JSON.parse(localStorage.getItem(draftKey) || "null") as Record<string, Partial<RosterRowInput>> | null;
+      if (d) Object.entries(d).forEach(([id, patch]) => {
+        if (!o[id]) return;
+        o[id] = { ...o[id], ...patch };
+        touched.current.set(id, new Set(Object.keys(patch) as (keyof RosterRowInput)[]));
+      });
+    } catch { /* no draft */ }
+    return o;
+  });
+  useEffect(() => { setRestored(touched.current.size); }, []); // eslint-disable-line
   const [busy, setBusy] = useState<"" | "save" | "send">("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [sent, setSent] = useState<{ shifts: number; flagged: number } | null>(null);
   const [confirm, setConfirm] = useState(false);
-
-  // ✍️ per row: only the FIELDS the manager changed. Everything else (QR check-in times, walk-ins) always comes
-  // fresh from the server, so a save/send never overwrites a scan with a stale value (review 07.12 #1)
-  const touched = useRef(new Map<string, Set<keyof RosterRowInput>>());
+  const [dirty, setDirty] = useState(0);
   const [qr, setQr] = useState(false);
   const [park, setPark] = useState(false);
   // 🅿️ only the event's team manager(s) — never stewards (Tamuz 07.12)
   const iManage = roster.rows.some((r) => r.is_manager && r.worker_id === meId);
+  // who is in each row — if the Academy puts another person in a row, the marks typed for the previous one are dropped
+  const who = useRef(new Map(roster.rows.map((r) => [r.id, r.worker_id || r.full_name])));
+  const writeDraft = (all: Record<string, RosterRowInput>) => {
+    const d: Record<string, Partial<RosterRowInput>> = {};
+    touched.current.forEach((keys, id) => {
+      if (!all[id]) return;
+      const p: Partial<RosterRowInput> = {};
+      keys.forEach((k) => { (p as any)[k] = all[id][k]; });
+      d[id] = p;
+    });
+    try { if (Object.keys(d).length) localStorage.setItem(draftKey, JSON.stringify(d)); else localStorage.removeItem(draftKey); } catch { /* full / private */ }
+    setDirty(Object.keys(d).length);
+  };
+  const clearTouched = () => {
+    touched.current.clear();
+    try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
+    setDirty(0); setRestored(0);
+  };
   const set = (id: string, patch: Partial<RosterRowInput>) => {
     const t = touched.current.get(id) || new Set<keyof RosterRowInput>();
     (Object.keys(patch) as (keyof RosterRowInput)[]).forEach((k) => t.add(k));
@@ -135,9 +170,13 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
     setRows((all) => ({ ...all, [id]: { ...all[id], ...patch } }));
     setMsg(null);
   };
+  useEffect(() => { writeDraft(rows); }, [rows]); // eslint-disable-line
   const merge = (fresh: Roster, all: Record<string, RosterRowInput>) => {
     const o: Record<string, RosterRowInput> = {};
     fresh.rows.forEach((x) => {
+      const now = x.worker_id || x.full_name, before = who.current.get(x.id);
+      if (before !== undefined && before !== now) touched.current.delete(x.id); // another person in this row now
+      who.current.set(x.id, now);
       const base = initRow(x), cur = all[x.id], t = touched.current.get(x.id);
       if (cur && t) t.forEach((k) => { (base as any)[k] = cur[k]; });
       o[x.id] = base;
@@ -153,15 +192,45 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
       setRows((all) => merge(fresh, all));
     } catch { /* keep what we have */ }
   };
-  // right before save/send: the freshest server rows + the manager's own edits
+  // 🔄 the form refreshes itself every 20 s (and when the phone comes back to the page) — not only with the QR open
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === "visible") pull(); }, 20000);
+    const onVis = () => { if (document.visibilityState === "visible") pull(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roster.id]);
+  // ⚠️ leaving the page with unsaved marks: the browser asks (the draft is kept on the phone anyway)
+  useEffect(() => {
+    if (!dirty) return;
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", h);
+    return () => window.removeEventListener("beforeunload", h);
+  }, [dirty]);
+  // right before save/send: the freshest server rows + the manager's own edits. No connection → stop (never send stale rows)
   const freshList = async (): Promise<RosterRowInput[]> => {
-    try {
-      const fresh = (await listRostersAction()).find((x) => x.id === roster.id);
-      if (!fresh) return Object.values(rows);
-      const m = merge(fresh, rows);
-      setRows(m);
-      return Object.values(m);
-    } catch { return Object.values(rows); }
+    let fresh: Roster | undefined;
+    try { fresh = (await listRostersAction()).find((x) => x.id === roster.id); }
+    catch { throw new Error("אין חיבור כרגע, לא נשמר. הסימונים שמורים בטלפון, לנסות שוב בעוד רגע."); }
+    if (!fresh) throw new Error("האירוע לא נמצא (אולי כבר נשלח). לחזור לרשימת האירועים.");
+    const m = merge(fresh, rows);
+    setRows(m);
+    return Object.values(m);
+  };
+  // what a save sends: only the fields the manager changed (the server keeps everything else as it is)
+  const changedOnly = (all: Record<string, RosterRowInput>): RosterRowInput[] => {
+    const out: RosterRowInput[] = [];
+    touched.current.forEach((keys, id) => {
+      if (!all[id]) return;
+      const p: any = { id };
+      keys.forEach((k) => { p[k] = all[id][k]; });
+      out.push(p);
+    });
+    return out;
+  };
+  const back = () => {
+    if (dirty && !window.confirm("יש סימונים שעוד לא נשמרו. הם נשמרים בטלפון כטיוטה ויחזרו כשתפתח/י את האירוע שוב.\nלצאת בכל זאת?")) return;
+    onBack();
   };
   const list = Object.values(rows);
   const missing = roster.rows.filter((r) => !rows[r.id]?.attendance).length;
@@ -186,7 +255,14 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
 
   const save = async () => {
     setBusy("save");
-    try { onSaved(await saveRosterAction(roster.id, await freshList())); setMsg({ ok: true, text: "✓ נשמר (עוד לא נשלח למשכורות)" }); }
+    try {
+      await freshList();
+      const saved = await saveRosterAction(roster.id, changedOnly(rows));
+      clearTouched();                       // saved: from now on the server's values win again
+      onSaved(saved);
+      setRows((all) => merge(saved, all));
+      setMsg({ ok: true, text: "✓ נשמר (עוד לא נשלח למשכורות)" });
+    }
     catch (e: any) { setMsg({ ok: false, text: e?.message || "לא נשמר" }); }
     finally { setBusy(""); }
   };
@@ -194,7 +270,7 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
   const send = async () => {
     setConfirm(false);
     setBusy("send");
-    try { setSent(await submitRosterAction(roster.id, await freshList())); }
+    try { setSent(await submitRosterAction(roster.id, await freshList())); clearTouched(); }
     catch (e: any) { setMsg({ ok: false, text: e?.message || "לא נשלח" }); }
     finally { setBusy(""); }
   };
@@ -213,7 +289,12 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
 
   return (
     <div dir="rtl" className="mx-auto max-w-4xl p-4 sm:p-6 space-y-4 text-black">
-      <button onClick={onBack} className="text-sm text-gray-600 hover:text-black">→ חזרה לאירועים</button>
+      <button onClick={back} className="text-sm text-gray-600 hover:text-black">→ חזרה לאירועים</button>
+      {restored ? (
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+          💾 שוחזרו סימונים שלא נשמרו ({restored} שורות). לבדוק וללחוץ "שמירה".
+        </div>
+      ) : null}
       <div>
         <h1 className="text-xl font-bold">{roster.event_name || "אירוע"}</h1>
         <div className="text-sm text-gray-600">
@@ -235,13 +316,13 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
       </div>
 
       {roster.rows.map((r) => (
-        <CrewRow key={r.id} r={r} v={rows[r.id]} workers={workers} self={isSelf(r)} onChange={(p) => set(r.id, p)} />
+        <CrewRow key={r.id} r={r} v={rows[r.id] ?? initRow(r)} workers={workers} self={isSelf(r)} lockSelf={isSelf(r) && !isAdmin} onChange={(p) => set(r.id, p)} />
       ))}
 
       {msg ? <div className={cn("rounded-md p-3 text-sm", msg.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800")}>{msg.text}</div> : null}
 
       <div className="sticky bottom-0 flex flex-wrap gap-2 border-t bg-white py-3">
-        <Button variant="outline" disabled={!!busy} onClick={save}>{busy === "save" ? "שומר…" : "💾 שמירה (בלי לשלוח)"}</Button>
+        <Button variant="outline" disabled={!!busy} onClick={save}>{busy === "save" ? "שומר…" : `💾 שמירה (בלי לשלוח)${dirty ? ` · ${dirty} לא נשמרו` : ""}`}</Button>
         <Button disabled={!!busy || blocked > 0} onClick={() => setConfirm(true)} className="bg-orange-600 hover:bg-orange-700 text-white">
           {busy === "send" ? "שולח…" : "📤 שליחה למשכורות"}
         </Button>
@@ -271,9 +352,11 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
   );
 }
 
-function CrewRow({ r, v, workers, self, onChange }: { r: RosterRow; v: RosterRowInput; workers: Worker[]; self: boolean; onChange: (p: Partial<RosterRowInput>) => void }) {
+function CrewRow({ r, v, workers, self, lockSelf, onChange }: { r: RosterRow; v: RosterRowInput; workers: Worker[]; self: boolean; lockSelf: boolean; onChange: (p: Partial<RosterRowInput>) => void }) {
   const came = CAME.includes(v.attendance as Attendance);
-  const options: Attendance[] = ["arrived", "late", "early", "no_show"];
+  // a QR walk-in (or someone the Academy took off the crew): the manager decides — came, or wasn't needed (07.12 review)
+  // your own row (team manager): only "הגעתי"; your hours come from your own scans / the plan, the office fixes them
+  const options: Attendance[] = lockSelf ? ["arrived"] : r.is_extra ? ["arrived", "late", "early", "not_needed"] : ["arrived", "late", "early", "no_show"];
   // late → the start hour must be filled again; released early → the end hour
   // only the fields that really change go into the patch (so a QR time stays "server-owned")
   const pick = (a: Attendance) => {
@@ -319,10 +402,16 @@ function CrewRow({ r, v, workers, self, onChange }: { r: RosterRow; v: RosterRow
         </div>
       ) : null}
       {r.has_shift && came ? (
-        <div className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">כבר הוזנה משמרת לעובד/ת הזה/ו בתאריך הזה: לא תיווצר משמרת נוספת.</div>
+        <div className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">כבר הוזנה משמרת לעובד/ת הזה/ו לאירוע הזה: לא תיווצר משמרת נוספת.</div>
       ) : null}
 
-      {came ? (
+      {r.is_extra && !v.attendance ? (
+        <div className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">סרק/ה QR בלי להיות בשיבוץ. לבחור: הגיע/ה ועבד/ה (תיווצר משמרת) או ➖ לא נדרש/ה.</div>
+      ) : null}
+      {came && lockSelf ? (
+        <div className="text-xs text-gray-600">השעות שלך: {r.actual_start || r.planned_start || "?"}-{r.actual_end || r.planned_end || "?"} (מהסריקה או לפי התכנון). תיקון: דרך המשרד.</div>
+      ) : null}
+      {came && !lockSelf ? (
         <div className="flex flex-wrap items-end gap-2 text-sm">
           <label className="space-y-1"><div className={cn("text-xs", v.attendance === "late" ? "font-semibold text-red-700" : "text-gray-600")}>{v.attendance === "late" ? "באיזו שעה התחיל/ה?" : "התחלה"}</div>
             <Input type="time" value={v.actual_start || ""} onChange={(e) => onChange({ actual_start: e.target.value, late_min: lateMin(r.planned_start, e.target.value) })}
@@ -342,8 +431,11 @@ function CrewRow({ r, v, workers, self, onChange }: { r: RosterRow; v: RosterRow
         </div>
       ) : null}
       {v.attendance && !((came || v.attendance === "no_show") && !self) ? (
-        <Input value={v.note || ""} maxLength={300} onChange={(e) => onChange({ note: e.target.value })}
+        <Input value={v.note || ""} maxLength={400} onChange={(e) => onChange({ note: e.target.value })}
           placeholder="הערה (רק משרד רואה)" className="text-sm" />
+      ) : r.note ? (
+        // 📱 what the worker wrote from the phone after "סיימתי" (and any earlier note) — read only
+        <div className="rounded-md bg-gray-50 p-2 text-xs text-gray-800">📝 {r.note}</div>
       ) : null}
     </Card>
   );
@@ -395,8 +487,7 @@ function QrModal({ roster, onPull, onClose }: { roster: Roster; onPull: () => vo
       }
     };
     tick();
-    const pullT = setInterval(onPull, 20000);
-    return () => { live = false; clearTimeout(timer); clearInterval(pullT); };
+    return () => { live = false; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roster.id]);
   const inCount = roster.rows.filter((x) => x.checkin_at).length;
@@ -427,7 +518,7 @@ function ParkingModal({ roster, onClose }: { roster: Roster; onClose: () => void
     e.preventDefault();
     setBusy(true); setMsg(null);
     try {
-      await parkingAddAction(new FormData(e.currentTarget));
+      await parkingAddAction(await receiptFormData(e.currentTarget));
       setMsg({ ok: true, text: "נשלח ✓ המשרד יאשר, ויתווסף למשכורת בעמודה נפרדת." });
       load();
     } catch (x: any) { setMsg({ ok: false, text: x.message }); } finally { setBusy(false); }

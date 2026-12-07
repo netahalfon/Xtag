@@ -81,7 +81,12 @@ export default function LoginPage() {
       router.refresh();
     } catch (error: unknown) {
       console.error("[v0] Login error:", error);
-      setError(error instanceof Error ? error.message : "אירעה שגיאה");
+      const m = error instanceof Error ? error.message : "";
+      setError(/invalid login credentials/i.test(m) ? "אימייל או סיסמה לא נכונים."
+        : /email not confirmed/i.test(m) ? "צריך לאשר את כתובת האימייל (קישור נשלח למייל)."
+        : /fetch|network/i.test(m) ? "אין חיבור לאינטרנט. לנסות שוב."
+        : /rate limit|too many/i.test(m) ? "יותר מדי ניסיונות. לחכות דקה ולנסות שוב."
+        : m || "אירעה שגיאה");
     } finally {
       setIsLoading(false);
     }
