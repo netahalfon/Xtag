@@ -11,9 +11,11 @@ function he(msg: string) {
     [/no checkin/, "עוד לא נרשמה הגעה לאירוע הזה."],
     [/not today/, "QR זמין רק ביום האירוע, לאירוע שעוד לא נשלח."],
     [/not office staff/, "את/ה לא מוגדר/ת כעובד/ת משרד. לפנות למשרד."],
-    [/already entered/, "כבר הוזנו שעות משרד ליום הזה."],
+    [/already entered/, "כבר הוזנו שעות משרד לחודש הזה."],
     [/too long/, "יותר מ-16 שעות? לבדוק את השעות."],
     [/bad date/, "תאריך לא תקין (עד 35 יום אחורה, לא עתידי)."],
+    [/bad month/, "אפשר להזין רק את החודש הנוכחי או את החודש הקודם."],
+    [/empty note/, "לכתוב הערה."],
     [/bad hours/, "שעות לא תקינות."],
     [/not your event/, "אפשר לבקש חנייה רק לאירוע שבו היית מנהל/ת צוות."],
     [/bad amount/, "סכום לא תקין (מעל התקרה או אפס)."],
@@ -43,6 +45,11 @@ export async function checkinAction(rosterId: string, token: string, kind: "in" 
     "roster_checkin", { p_roster: rosterId, p_token: token, p_kind: kind });
 }
 
+/** 📱 a note from the phone at check-in → the row's note (the manager sees it in "הזנה מאירוע") */
+export async function myNoteAction(rosterId: string, note: string) {
+  return rpc<{ ok: boolean; event: string }>("roster_my_note", { p_roster: rosterId, p_note: note });
+}
+
 // ---------- ⭐ admin rates a row (team managers after the client's review) ----------
 export async function adminRateRowAction(rowId: string, rating: number, review: string, clientReview: string) {
   return rpc("admin_rate_row", { p_row: rowId, p_rating: rating, p_review: review, p_client_review: clientReview });
@@ -55,8 +62,12 @@ export async function officeGetAction(workerId: string) {
 export async function officeSetAction(workerId: string, rate: number | null) {
   return rpc("office_set", { p_worker: workerId, p_rate: rate });
 }
-export async function officeHoursAddAction(date: string, start: string, end: string, note: string) {
-  return rpc<{ hours: number; pay: number }>("office_hours_add", { p_date: date, p_start: start, p_end: end, p_note: note });
+/** 🏢 once a month: the month's total hours (Tamuz 07.12) */
+export async function officeMonthAddAction(month: string, hours: number, note: string) {
+  return rpc<{ hours: number; pay: number; month: string }>("office_month_add", { p_month: month, p_hours: hours, p_note: note });
+}
+export async function officeMyMonthsAction() {
+  return rpc<{ month: string; hours: number; pay: number; status: string }[]>("office_my_months");
 }
 
 // ---------- 🅿️ parking ----------
@@ -91,6 +102,7 @@ export async function parkingAddAction(formData: FormData) {
 export type ExpenseClaim = {
   id: string; worker: string; employee_number: string | null; event_name: string; claim_date: string; amount: number;
   receipt_path: string | null; note: string | null; status: "pending" | "approved" | "rejected"; admin_note: string | null; decided_by_name: string | null;
+  quote?: string | null; location?: string | null;
 };
 export async function adminExpensesAction(status: string | null) {
   return rpc<ExpenseClaim[]>("admin_expenses", { p_status: status });

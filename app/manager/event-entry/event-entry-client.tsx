@@ -12,7 +12,7 @@ import { BlacklistBadge } from "@/components/blacklist-control";
 import { ATTENDANCE_LABELS, type Attendance, type Roster, type RosterRow, type RosterRowInput } from "@/lib/rosters/types";
 import { listRostersAction, saveRosterAction, submitRosterAction } from "@/lib/rosters/actions";
 import { REVIEW_REQUIRED, STARS } from "@/lib/rosters/ratings";
-import { rosterQrAction } from "@/lib/ops/actions";
+import { rosterQrAction, parkingAddAction, parkingEventsAction, type ParkingEvent } from "@/lib/ops/actions";
 import qrcode from "@/lib/vendor/qrcode-generator";
 
 type Worker = { id: string; email: string; full_name: string; employee_number?: string | null };
@@ -125,6 +125,9 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
   // fresh from the server, so a save/send never overwrites a scan with a stale value (review 07.12 #1)
   const touched = useRef(new Map<string, Set<keyof RosterRowInput>>());
   const [qr, setQr] = useState(false);
+  const [park, setPark] = useState(false);
+  // 🅿️ only the event's team manager(s) — never stewards (Tamuz 07.12)
+  const iManage = roster.rows.some((r) => r.is_manager && r.worker_id === meId);
   const set = (id: string, patch: Partial<RosterRowInput>) => {
     const t = touched.current.get(id) || new Set<keyof RosterRowInput>();
     (Object.keys(patch) as (keyof RosterRowInput)[]).forEach((k) => t.add(k));
@@ -219,6 +222,9 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
         {roster.status === "open" && qrDay(roster.event_date) ? (
           <Button variant="outline" size="sm" className="mt-2" onClick={() => setQr(true)}>📱 QR צ׳ק-אין לצוות</Button>
         ) : null}
+        {iManage ? (
+          <Button variant="outline" size="sm" className="mt-2 ms-2" onClick={() => setPark(true)}>🅿️ חנייה</Button>
+        ) : null}
         <div className="mt-1 text-sm">
           {(Object.keys(ATTENDANCE_LABELS) as Attendance[]).map((a) => (counts[a] ? <span key={a} className="me-3">{ATTENDANCE_LABELS[a]} {counts[a]}</span> : null))}
           {missing ? <span className="text-red-700 me-3">חסר סימון: {missing}</span> : null}
@@ -242,6 +248,7 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
         {blocked ? <span className="self-center text-xs text-gray-600">כדי לשלוח: לסמן את כל הצוות, לדרג את מי שהגיע/ה ולמלא את השעות החסרות.</span> : null}
       </div>
 
+      {park ? <ParkingModal roster={roster} onClose={() => setPark(false)} /> : null}
       {qr ? <QrModal roster={roster} onPull={pull} onClose={() => { setQr(false); pull(); }} /> : null}
 
       {confirm ? (
@@ -270,6 +277,10 @@ function CrewRow({ r, v, workers, self, onChange }: { r: RosterRow; v: RosterRow
   // late → the start hour must be filled again; released early → the end hour
   // only the fields that really change go into the patch (so a QR time stays "server-owned")
   const pick = (a: Attendance) => {
+    // 📱 the row came from a QR scan: changing it overwrites the scan (Tamuz 07.12)
+    if (r.checkin_at && v.attendance && a !== v.attendance &&
+        !window.confirm(`${r.full_name || "העובד/ת"} סרק/ה QR (הגעה ${r.checkin_at}${r.checkout_at ? `, סיום ${r.checkout_at}` : ""}).
+לשנות ל"${ATTENDANCE_LABELS[a]}"? זה ידרוס את הנתונים מהסריקה.`)) return;
     const s = a === "late" ? "" : v.attendance === "late" ? r.planned_start : v.actual_start;
     const e = a === "early" ? "" : v.attendance === "early" ? r.planned_end : v.actual_end;
     const p: Partial<RosterRowInput> = { attendance: a };
@@ -398,6 +409,50 @@ function QrModal({ roster, onPull, onClose }: { roster: Roster; onPull: () => vo
         {svg ? <div className="mx-auto w-64 [&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} /> : <div className="py-20 text-gray-500">טוען…</div>}
         <div className="text-sm">סרקו: <b>{inCount}</b> / {roster.rows.filter((x) => !x.is_extra).length}</div>
         <Button variant="outline" onClick={onClose}>סגירה</Button>
+      </Card>
+    </div>
+  );
+}
+
+/** 🅿️ parking for THIS event, from the event entry (Tamuz 07.12): amount + receipt → the office approves → payroll,
+ *  and the claim is tied to the event (quote) so it can be charged to the client. */
+function ParkingModal({ roster, onClose }: { roster: Roster; onClose: () => void }) {
+  const [ev, setEv] = useState<ParkingEvent | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const load = () => parkingEventsAction().then((l) => setEv(l.find((x) => x.roster_id === roster.id) ?? null)).catch(() => setEv(null));
+  useEffect(() => { load(); }, []); // eslint-disable-line
+  const STATUS: Record<string, string> = { pending: "⏳ ממתין לאישור", approved: "✅ אושר", rejected: "❌ נדחה" };
+  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true); setMsg(null);
+    try {
+      await parkingAddAction(new FormData(e.currentTarget));
+      setMsg({ ok: true, text: "נשלח ✓ המשרד יאשר, ויתווסף למשכורת בעמודה נפרדת." });
+      load();
+    } catch (x: any) { setMsg({ ok: false, text: x.message }); } finally { setBusy(false); }
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <Card dir="rtl" className="w-full max-w-md p-5 space-y-3 text-black" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-bold">🅿️ חנייה · {roster.event_name}</h3>
+          <button type="button" className="text-gray-500" onClick={onClose}>✕</button>
+        </div>
+        <p className="text-sm text-gray-600">רק אם הייתה חנייה: סכום + צילום קבלה. משויך אוטומטית לאירוע הזה{roster.quote ? ` (הצעה ${roster.quote})` : ""}.</p>
+        {ev === undefined ? <div className="text-sm text-gray-500">טוען…</div>
+          : ev === null ? <div className="text-sm text-red-700">אפשר לבקש חנייה רק לאירוע שבו את/ה מנהל/ת הצוות (עד 30 יום אחורה).</div>
+          : ev.claim ? <div className="text-sm">₪{ev.claim.amount} · {STATUS[ev.claim.status] ?? ev.claim.status}{ev.claim.admin_note ? ` · ${ev.claim.admin_note}` : ""}</div>
+          : (
+            <form onSubmit={submit} className="space-y-2 text-sm">
+              <input type="hidden" name="roster_id" value={roster.id} />
+              <label className="block">סכום ₪<Input name="amount" type="number" min={1} step="0.5" required className="w-28" /></label>
+              <label className="block">צילום קבלה<Input name="file" type="file" accept="image/*,application/pdf" capture="environment" required /></label>
+              <label className="block">הערה<Input name="note" placeholder="לא חובה" /></label>
+              <Button type="submit" disabled={busy} className="w-full bg-orange-500 hover:bg-orange-600">{busy ? "שולח…" : "שליחה"}</Button>
+            </form>
+          )}
+        {msg ? <div className={msg.ok ? "text-sm text-green-700" : "text-sm text-red-700"}>{msg.text}</div> : null}
       </Card>
     </div>
   );

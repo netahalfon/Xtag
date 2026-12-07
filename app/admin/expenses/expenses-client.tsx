@@ -41,7 +41,7 @@ export default function ExpensesClient() {
         : list.map((c) => (
           <Card key={c.id} className="p-4 space-y-2 text-sm">
             <div className="flex flex-wrap justify-between gap-2">
-              <div><b>{c.worker}</b>{c.employee_number ? ` (${c.employee_number})` : ""} · {c.event_name} · {fmt(c.claim_date)}</div>
+              <div><b>{c.worker}</b>{c.employee_number ? ` (${c.employee_number})` : ""} · {c.event_name} · {fmt(c.claim_date)}{c.quote ? ` · הצעה ${c.quote}` : ""}{c.location ? ` · ${c.location}` : ""}</div>
               <div className="font-semibold">₪{c.amount}</div>
             </div>
             {c.note ? <div className="text-gray-700">📝 {c.note}</div> : null}

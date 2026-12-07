@@ -2,11 +2,19 @@
 
 import { useState } from "react";
 import { Card } from "@/components/ui/card";
-import { checkinAction } from "@/lib/ops/actions";
+import { checkinAction, myNoteAction } from "@/lib/ops/actions";
 
 export default function CheckinClient({ rosterId, token, name }: { rosterId: string; token: string; name: string }) {
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote] = useState("");
+  const [noteMsg, setNoteMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const sendNote = async () => {
+    if (!note.trim()) return;
+    setBusy(true); setNoteMsg(null);
+    try { await myNoteAction(rosterId, note); setNoteMsg({ ok: true, text: "📝 ההערה נשלחה למנהל/ת הצוות ✓" }); setNote(""); }
+    catch (e: any) { setNoteMsg({ ok: false, text: e.message }); } finally { setBusy(false); }
+  };
   const valid = /^[0-9a-f-]{36}$/i.test(rosterId) && /^[0-9a-f]{20}$/i.test(token);
 
   const go = async (kind: "in" | "out") => {
@@ -36,6 +44,17 @@ export default function CheckinClient({ rosterId, token, name }: { rosterId: str
         </Card>
       )}
       {res ? <div className={`rounded-md border p-4 text-center ${res.ok ? "border-green-200 bg-green-50 text-green-800" : "border-red-200 bg-red-50 text-red-800"}`}>{res.text}</div> : null}
+      {valid && res?.ok ? (
+        <Card className="p-4 space-y-2">
+          <div className="font-semibold">📝 הערה למנהל/ת הצוות <span className="text-sm font-normal text-gray-500">(לא חובה)</span></div>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} rows={2}
+            placeholder="למשל: הגעתי מוקדם לעזור בהקמה / יצאתי לחצי שעה באישור"
+            className="w-full rounded-md border p-2 text-base" />
+          <button type="button" disabled={busy || !note.trim()} onClick={sendNote}
+            className="w-full rounded-lg bg-gray-800 py-2 font-bold text-white disabled:opacity-40">שליחת הערה</button>
+          {noteMsg ? <div className={noteMsg.ok ? "text-sm text-green-700" : "text-sm text-red-700"}>{noteMsg.text}</div> : null}
+        </Card>
+      ) : null}
     </div>
   );
 }
