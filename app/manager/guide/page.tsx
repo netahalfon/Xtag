@@ -1,0 +1,82 @@
+import { createClient } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
+import Link from "next/link";
+
+// 📖 07.12 (Tamuz): the team manager's guide — the event day in the portal, step by step, short.
+// The numbers (grace minutes, parking cap) come from the live settings, so the guide never lies.
+export default async function ManagerGuidePage() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/auth/login");
+  const { data: me } = await supabase.from("users").select("role").eq("id", user.id).single();
+  if (!me) redirect("/");
+  if (me.role !== "manager" && me.role !== "admin") redirect("/worker/my-salary");
+
+  const { data: s } = await supabase.rpc("guide_settings");
+  const grace = Number((s as any)?.late_grace_min ?? 5);
+  const cap = Number((s as any)?.parking_max ?? 150);
+
+  return (
+    <div dir="rtl" className="mx-auto max-w-2xl p-4 sm:p-6 space-y-4 text-black">
+      <h1 className="text-2xl font-bold">📖 מדריך למנהל/ת צוות</h1>
+      <p className="text-gray-700">יום אירוע בפורטל, מהכניסה ועד השליחה למשכורות. 3 דקות קריאה.</p>
+
+      <div className="rounded-xl border-2 border-green-400 bg-green-50 p-4">
+        <div className="text-lg font-bold">✅ הכלל הכי חשוב</div>
+        <div>משחררים עובד/ת <b>רק</b> אחרי שהראה/תה לך במסך הטלפון <b>מסך ירוק: "✅ סיימת · אפשר להשתחרר"</b>.</div>
+      </div>
+
+      <Step n={1} title="לפני האירוע">
+        <li>הצוות מגיע לבד מהשיבוץ באקדמיה, מהבוקר של יום האירוע.</li>
+        <li>פותחים <Link href="/manager/event-entry" className="text-orange-700 underline">📋 הזנה מאירוע</Link> ← בוחרים את האירוע.</li>
+        <li>מומלץ: <b>XTAG במסך הבית</b> בטלפון (בכניסה לפורטל מופיעה הצעה), וכך הפורטל נפתח בלחיצה אחת.</li>
+      </Step>
+
+      <Step n={2} title="📍 בכניסה: QR">
+        <li>לוחצים <b>"📱 QR צ׳ק-אין לצוות"</b> ומשאירים את המסך פתוח (טלפון או טאבלט).</li>
+        <li>כל עובד/ת סורק/ת במצלמה של הטלפון ← <b>"📍 הגעתי"</b>. במסך שלך רואים "סרקו: X / Y".</li>
+        <li>הקוד מתחלף כל 30 שניות, ולכן <b>צילום מסך של הקוד לא עובד</b>. סורקים רק במקום.</li>
+        <li>איחור של יותר מ-{grace} דקות מסומן לבד ⏰. מי שמגיע/ה מוקדם מקבל/ת שכר מהשעה המתוכננת.</li>
+        <li>מי שסרק/ה בלי להיות בשיבוץ מופיע/ה עם תווית <b>"לא בשיבוץ (QR)"</b>. לבדוק ולאשר.</li>
+      </Step>
+
+      <Step n={3} title="🏁 ביציאה: סיימתי + מסך ירוק">
+        <li>כל עובד/ת סורק/ת שוב ← <b>"🏁 סיימתי"</b>. שעת הסיום נרשמת ברגע הלחיצה.</li>
+        <li>מיד אחר כך: הערה אליך (או "אין לי הערות") ← <b>מסך ירוק</b>.</li>
+        <li>הערות מהטלפון מופיעות אצלך בשורה של העובד/ת עם 📱.</li>
+      </Step>
+
+      <Step n={4} title="✍️ סימון ודירוג">
+        <li>לכל שורה: ✅ הגיע/ה · ⏰ איחר/ה · 🏁 שוחרר/ה מוקדם · ❌ לא הגיע/ה.</li>
+        <li>שורה של מי שסרק/ה QR: שינוי הסימון ידרוס את הסריקה, ולכן המערכת שואלת לפני.</li>
+        <li>איחר/ה ← לכתוב באיזו שעה התחיל/ה. שוחרר/ה מוקדם ← באיזו שעה סיים/ה. השכר הולך לפי השעות האלה.</li>
+        <li>⭐ דירוג לכל מי שהגיע/ה (לא לעצמך). ב-1, 2 או 5 כוכבים צריך משפט על העבודה.</li>
+        <li>❌ לא הגיע/ה ← משפט הסבר. נרשם ⭐1 אוטומטית.</li>
+        <li>גיבוי תמיד מגיע: מסומן מראש כ"הגיע/ה".</li>
+      </Step>
+
+      <Step n={5} title="🅿️ חנייה (מנהלי צוות בלבד)">
+        <li>רק אם באמת הייתה חנייה: באירוע ← <b>"🅿️ חנייה"</b> ← סכום + צילום קבלה (עד ₪{cap}).</li>
+        <li>הבקשה משויכת לבד לאירוע ולהצעה, כדי שהמשרד יחייב את הלקוח. אחרי אישור היא נכנסת למשכורת בעמודה נפרדת מהנסיעות.</li>
+        <li>הכי טוב באותו יום. אפשר גם אחר כך: תפריט ← 📋 אירועים ← 🅿️ חנייה (עד 30 יום).</li>
+      </Step>
+
+      <Step n={6} title="📤 שליחה למשכורות (באותו יום)">
+        <li><b>"💾 שמירה"</b> שומרת בלי לשלוח. אפשר לחזור ולהמשיך.</li>
+        <li><b>"📤 שליחה למשכורות"</b>: נוצרות המשמרות של כל מי שהגיע/ה, והן ממתינות לאישור המשרד.</li>
+        <li>אחרי השליחה אי אפשר לשנות. טעות? לפנות למשרד.</li>
+      </Step>
+
+      <p className="text-sm text-gray-600">יש שאלה או משהו לא עובד? לפנות למשרד, או דרך "פניות" בתפריט.</p>
+    </div>
+  );
+}
+
+function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-xl border bg-white p-4">
+      <h2 className="mb-2 text-lg font-bold"><span className="me-2 inline-flex h-7 w-7 items-center justify-center rounded-full bg-orange-500 text-sm text-white">{n}</span>{title}</h2>
+      <ul className="list-disc space-y-1 ps-5 pe-0 mb-0">{children}</ul>
+    </section>
+  );
+}

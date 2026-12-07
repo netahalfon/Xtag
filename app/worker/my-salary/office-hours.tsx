@@ -32,7 +32,8 @@ export function OfficeHours({ rate }: { rate: number }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const load = () => officeMyMonthsAction().then(setDone).catch(() => {});
+  const [loaded, setLoaded] = useState(false);
+  const load = () => officeMyMonthsAction().then((d) => { setDone(d); setLoaded(true); }).catch(() => {});
   useEffect(() => { load(); }, []);
   const doneKeys = new Set(done.map((d) => d.month));
   const free = opts.filter((o) => !doneKeys.has(o.key));
@@ -57,6 +58,11 @@ export function OfficeHours({ rate }: { rate: number }) {
     <Card dir="rtl" className="mb-4 p-4 space-y-2 text-black">
       <div className="font-semibold">🏢 שעות משרד – סיכום חודשי <span className="text-sm font-normal text-gray-600">(₪{rate} לשעה)</span></div>
       <p className="text-xs text-gray-600">פעם בחודש: סך כל השעות של החודש. אחרי אישור המשרד זה נכנס למשכורת.</p>
+      {loaded && !doneKeys.has(opts[1].key) ? (
+        <div className="rounded-lg border border-orange-300 bg-orange-50 p-2 text-sm font-semibold text-orange-900">
+          ⏰ עוד לא הוגשו שעות {opts[1].label}. להגיש עכשיו כדי שייכנסו למשכורת.
+        </div>
+      ) : null}
       {done.map((d) => (
         <div key={d.month} className="text-sm">✓ {opts.find((o) => o.key === d.month)?.label ?? d.month}: {d.hours} שעות · ₪{d.pay} · {STATUS[d.status] ?? d.status}</div>
       ))}

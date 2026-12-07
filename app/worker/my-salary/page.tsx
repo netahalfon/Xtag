@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ShiftsList } from "./shifts-list";
 import { OfficeHours } from "./office-hours";
 import { EventFeedback } from "./event-feedback";
+import { InstallAppCard } from "@/components/install-app-card";
 
 export default async function WorkerMySalaryPage() {
   const supabase = await createClient();
@@ -45,6 +46,7 @@ export default async function WorkerMySalaryPage() {
 
   return (
     <div className="container mt-5">
+      <InstallAppCard />
       <EventFeedback />
       {office ? <OfficeHours rate={Number((office as any).rate)} /> : null}
             <ShiftsList shifts={shifts ?? []} />

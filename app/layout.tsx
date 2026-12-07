@@ -1,5 +1,5 @@
 import type React from "react";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import { Navbar } from "@/components/navbar";
@@ -28,9 +28,13 @@ export const metadata: Metadata = {
         type: "image/svg+xml",
       },
     ],
-    apple: "/apple-icon.png",
+    apple: "/apple-touch-icon.png",
   },
+  // 📲 home-screen app (iPhone reads these; Android reads app/manifest.ts)
+  appleWebApp: { capable: true, title: "XTAG", statusBarStyle: "default" },
 };
+
+export const viewport: Viewport = { themeColor: "#e95b26" };
 
 export default function RootLayout({
   children,
