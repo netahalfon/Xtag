@@ -607,7 +607,7 @@ function CrewModal({ roster, workers, meId, state, onClose, onDone }: {
   // the default hours of a new person: the team manager's row (or the first crew row)
   const ref = roster.rows.find((r) => r.is_manager && r.worker_id === meId) || roster.rows.find((r) => r.planned_start && !r.is_extra);
   const [worker, setWorker] = useState("");
-  const [role, setRole] = useState("דייל");
+  const [role, setRole] = useState("דייל רישום");
   const [start, setStart] = useState(ref?.planned_start || "");
   const [end, setEnd] = useState(ref?.planned_end || "");
   const [reason, setReason] = useState("");
@@ -650,7 +650,8 @@ function CrewModal({ roster, workers, meId, state, onClose, onDone }: {
           <>
             <label className="block text-sm">תפקיד
               <select value={role} onChange={(e) => setRole(e.target.value)} className="mt-1 block w-full rounded-md border p-2 text-base">
-                <option value="דייל">דייל</option>
+                <option value="דייל רישום">דייל רישום</option>
+                <option value="דייל הכוונה">דייל הכוונה</option>
                 <option value="מנהל צוות">מנהל צוות</option>
                 <option value="גיבוי">גיבוי</option>
               </select>
