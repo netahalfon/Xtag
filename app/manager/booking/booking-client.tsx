@@ -113,8 +113,8 @@ export default function BookingClient() {
               <div key={s.slot_id} className="rounded-md border border-gray-200 p-3 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <b>{s.role || "משבצת"}</b> · {s.start}–{s.end} ({s.hours} ש׳)
-                    <span className="ms-2 text-gray-600">צפי שכר: {shekel(s.expected_pay)}</span>
+                    <b>{s.role || "משבצת"}</b> · {s.start && s.end ? <>{s.start}–{s.end} ({s.hours} ש׳)
+                    <span className="ms-2 text-gray-600">צפי שכר: {shekel(s.expected_pay)}</span></> : <span className="text-gray-600">שעות טרם נקבעו</span>}
                   </div>
                   {s.my_request ? <span>{STATUS[s.my_request.status]}</span>
                     : <Button size="sm" className="bg-orange-500 hover:bg-orange-600" onClick={() => { setOpen(open === s.slot_id ? null : s.slot_id); setAck(false); }}>🙋 בקש</Button>}
