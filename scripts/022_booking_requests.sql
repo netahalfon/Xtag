@@ -297,6 +297,26 @@ begin
   return n;
 end; $$;
 
+-- the office removed an EMPTY slot in the Academy: the calendar renumbers the slots after it, so do the same here
+-- (requests follow their line). Refused while the removed slot itself has an active request.
+create or replace function public.academy_booking_slot_removed(p_key text, p_event text, p_slot int)
+returns int language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not public.academy_key_ok_(p_key) then raise exception 'forbidden' using errcode = '42501'; end if;
+  if exists (select 1 from public.booking_requests r join public.booking_slots s on s.id = r.slot_id
+              where s.src_event_id = p_event and s.slot = p_slot and r.status in ('pending', 'approved')) then
+    raise exception 'slot has requests' using errcode = '22023';
+  end if;
+  -- the removed slot keeps its (closed) history under a retired id
+  update public.booking_slots set src_event_id = left(src_event_id, 180) || '#removed' || extract(epoch from now())::bigint, open = false
+   where src_event_id = p_event and slot = p_slot;
+  update public.booking_slots set slot = -(slot - 1) where src_event_id = p_event and slot > p_slot;
+  update public.booking_slots set slot = -slot where src_event_id = p_event and slot < 0;
+  get diagnostics n = row_count;
+  return n;
+end; $$;
+
 -- portal-only functions: never for anon
 revoke all on function public.booking_board() from public, anon;
 revoke all on function public.booking_eligible() from public, anon;
