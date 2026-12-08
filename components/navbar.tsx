@@ -32,6 +32,7 @@ const navItemsAdmin = [
   { name: "משכורות", href: "/admin/payroll" },
   { name: "🚨 חריגים", href: "/admin/exceptions" },
   { name: "🅿️ החזרים", href: "/admin/expenses" },
+  { name: "🙋 בקשות שיבוץ", href: "/admin/booking" },
 ];
 
 type Role = "worker" | "manager" | "admin" | null;
@@ -41,6 +42,8 @@ type Item = { name: string; href: string };
 // On a computer the items are grouped: the worker's own items stay visible, the rest open from 2 short menus.
 const managerExtra = navItemsManager.slice(navItemsWorker.length);
 const adminExtra = navItemsAdmin.slice(navItemsManager.length);
+// 🙋 08.12: only the team managers in the booking priority list see "בקשת שיבוץ" (booking_eligible RPC)
+const bookingItem: Item = { name: "🙋 בקשת שיבוץ", href: "/manager/booking" };
 
 function NavDropdown({ label, items, pathname }: { label: string; items: Item[]; pathname: string }) {
   const [open, setOpen] = useState(false);
@@ -81,6 +84,8 @@ export function Navbar() {
 
   const [user, setUser] = useState<any>(null);
   const [role, setRole] = useState<Role>(null);
+  const [canBook, setCanBook] = useState(false);
+  const mgrItems = canBook ? [bookingItem, ...managerExtra] : managerExtra;
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -132,6 +137,7 @@ export function Navbar() {
 
       if (!user) {
         setRole(null);
+        setCanBook(false);
         return;
       }
 
@@ -148,6 +154,8 @@ export function Navbar() {
       }
 
       setRole((data?.role as Role) ?? null);
+      const { data: ok } = await supabase.rpc("booking_eligible");
+      setCanBook(!!ok);
     };
 
     fetchUserAndRole();
@@ -193,7 +201,7 @@ export function Navbar() {
                   {item.name}
                 </Link>
               ))}
-              {role === "manager" || role === "admin" ? <NavDropdown label="📋 אירועים" items={managerExtra} pathname={pathname} /> : null}
+              {role === "manager" || role === "admin" ? <NavDropdown label="📋 אירועים" items={mgrItems} pathname={pathname} /> : null}
               {role === "admin" ? <NavDropdown label="⚙️ ניהול" items={adminExtra} pathname={pathname} /> : null}
 
               <button
@@ -229,7 +237,7 @@ export function Navbar() {
             <nav className="flex flex-col pt-2">
               {[
                 { title: "", items: navItemsWorker },
-                { title: "📋 אירועים", items: role === "manager" || role === "admin" ? managerExtra : [] },
+                { title: "📋 אירועים", items: role === "manager" || role === "admin" ? mgrItems : [] },
                 { title: "⚙️ ניהול", items: role === "admin" ? adminExtra : [] },
               ].filter((g) => g.items.length).map((g) => (
                 <div key={g.title || "me"} className="py-1">
