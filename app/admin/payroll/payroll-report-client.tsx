@@ -159,16 +159,22 @@ export function PayrollReportClient({
       "סכום חנייה",
       "סכום סופי",
     ];
+    // 08.12: quote every text cell and neutralise formulas (=, +, -, @) so Excel never runs a worker-typed value
+    const csvCell = (v: unknown) => {
+      let t = String(v ?? "");
+      if (/^[=+@-]/.test(t) || t.charCodeAt(0) === 9 || t.charCodeAt(0) === 13) t = "'" + t;
+      return `"${t.replace(/"/g, '""')}"`;
+    };
     const csvRows = [
       headers.join(","),
       ...rows.map((row) =>
         [
-          `"${row.fullName}"`,
-          `"${row.phone}"`,
-          `"${row.email}"`,
-          `"${row.idNumber}"`,
-          `"${row.employeeNumber}"`,
-          `"${row.bankDetails}"`,
+          csvCell(row.fullName),
+          csvCell(row.phone),
+          csvCell(row.email),
+          csvCell(row.idNumber),
+          csvCell(row.employeeNumber),
+          csvCell(row.bankDetails),
           row.totalHours,
           row.totalShifts,
           row.amountToPay,

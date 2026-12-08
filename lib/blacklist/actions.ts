@@ -44,7 +44,7 @@ export async function addToBlacklistAction(input: {
   // Notify the office (fire-and-forget: a mail failure must not undo the mark)
   try {
     const { data: rows } = await supabase
-      .from("users")
+      .from("staff_directory")
       .select("id, full_name, email, employee_number, role")
       .in("id", [auth.user.id, input.workerId]);
     const me = rows?.find((r: any) => r.id === auth.user.id);

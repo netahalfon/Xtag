@@ -30,9 +30,9 @@ export default async function ManagerAddShiftsPage() {
     redirect("/worker/my-salary")
   }
 
-  // Fetch users from DB
+  // Fetch users from DB (08.12: managers read the safe directory, not the users table)
   const { data, error } = await supabase
-    .from("users")
+    .from("staff_directory")
     .select("id,email,full_name,employee_number")
     .order("full_name", { ascending: true });
 

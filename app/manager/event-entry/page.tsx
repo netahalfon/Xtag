@@ -19,7 +19,7 @@ export default async function EventEntryPage() {
 
   // for crew whose calendar name had no portal match: pick the worker by hand
   const { data: workers } = await supabase
-    .from("users")
+    .from("staff_directory")
     .select("id,email,full_name,employee_number")
     .order("full_name", { ascending: true });
 

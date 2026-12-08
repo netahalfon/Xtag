@@ -103,6 +103,13 @@ export async function createShiftsAction(input: CreateShiftsInput) {
       },
     ]),
   );
+  // 08.12: a manager can't read salaries any more — the DB recomputes rate/hours/pay on insert
+  // (and keeps the shift 'pending'), so here a worker from the directory just gets a placeholder rate.
+  const missing = workerIds.filter((id) => !salaryById.has(id));
+  if (missing.length) {
+    const { data: dir } = await supabase.from("staff_directory").select("id").in("id", missing);
+    for (const d of dir ?? []) salaryById.set((d as any).id, { salary_regular: 0, salary_manager: 0 });
+  }
 
   // 2) Build shift rows
   const wageBonusDefault = 0;
@@ -179,7 +186,7 @@ export async function createShiftsAction(input: CreateShiftsInput) {
     const workerNameById = new Map(
       ((
         await supabase
-          .from("users")
+          .from("staff_directory")
           .select("id, full_name, email, employee_number")
           .in("id", workerIds)
       ).data ?? []).map((u: any) => [u.id, u]),
