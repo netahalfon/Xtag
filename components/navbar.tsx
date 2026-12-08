@@ -94,6 +94,14 @@ export function Navbar() {
 
   const closeMenu = () => setMenuOpen(false);
 
+  useEffect(() => { setMenuOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [menuOpen]);
+
   const handleLogoutButton = () => {
     setShowLogoutModal(true);
     closeMenu();
@@ -213,29 +221,38 @@ export function Navbar() {
           )}
         </div>
 
-        {/* Mobile menu (single render) */}
+        {/* 📱 08.12 (Tamuz): the admin menu (~17 items) was taller than the phone and the header is pinned,
+            so the bottom items couldn't be reached. Now: its own scroll area up to the screen's bottom,
+            grouped by section, compact rows; the page behind doesn't scroll while it's open. */}
         {user && menuOpen && (
-          <div className="md:hidden pb-4 border-t border-gray-200 mt-2">
-            <nav className="flex flex-col gap-1 pt-4">
-              {navItems.map((item) => (
-                <Link
-                  key={item.name}
-                  href={item.href}
-                  onClick={closeMenu}
-                  className={cn(
-                    "px-4 py-3 text-base font-normal transition-colors",
-                    pathname === item.href
-                      ? "text-blue-600 bg-blue-50"
-                      : "text-gray-700 hover:text-blue-600 hover:bg-gray-50"
-                  )}
-                >
-                  {item.name}
-                </Link>
+          <div className="md:hidden border-t border-gray-200 max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain pb-6">
+            <nav className="flex flex-col pt-2">
+              {[
+                { title: "", items: navItemsWorker },
+                { title: "📋 אירועים", items: role === "manager" || role === "admin" ? managerExtra : [] },
+                { title: "⚙️ ניהול", items: role === "admin" ? adminExtra : [] },
+              ].filter((g) => g.items.length).map((g) => (
+                <div key={g.title || "me"} className="py-1">
+                  {g.title ? <div className="px-4 pt-2 pb-1 text-xs font-semibold text-gray-500">{g.title}</div> : null}
+                  {g.items.map((item) => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={closeMenu}
+                      className={cn(
+                        "block rounded-lg mx-2 px-3 py-2.5 text-base no-underline",
+                        pathname === item.href ? "bg-orange-50 font-semibold text-slate-900" : "text-slate-900 active:bg-orange-50"
+                      )}
+                    >
+                      {item.name}
+                    </Link>
+                  ))}
+                </div>
               ))}
 
               <button
                 onClick={handleLogoutButton}
-                className="mt-2 mx-4 px-6 py-2 text-base font-normal text-orange-600 border-2 border-orange-600 hover:bg-orange-50 transition-colors text-center"
+                className="mt-3 mx-4 rounded-full px-6 py-2.5 text-base font-medium text-orange-600 border-2 border-orange-600 active:bg-orange-50 text-center"
               >
                 התנתקות
               </button>

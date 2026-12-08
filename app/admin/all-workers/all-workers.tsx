@@ -109,7 +109,34 @@ export function AllWorkers({ users, blacklist = [] }: AllWorkersProps) {
           </div>
         ) : null}
 
-        <div className="rounded-lg border border-gray-200">
+        {/* 📱 08.12 (Tamuz): on a phone the table was cut off → cards (tap = the worker's page) */}
+        <div className="space-y-2 md:hidden">
+          {filteredUsers.length === 0 ? (
+            <div className="rounded-lg border p-6 text-center text-gray-500">לא נמצאו עובדים</div>
+          ) : (
+            filteredUsers.map((user) => (
+              <div key={user.id} role="button" tabIndex={0} onClick={() => handleRowClick(user)}
+                className="rounded-lg border bg-white p-3 active:bg-orange-50">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 font-semibold text-black">
+                    {user.full_name} <BlacklistBadge mark={markByWorker.get(user.id)} className="ms-1" />
+                  </div>
+                  <span className="shrink-0 inline-flex items-center rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-medium text-orange-800">
+                    {roleLabels[user.role]}
+                  </span>
+                </div>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-gray-700">
+                  <span>מס׳ {user.employee_number ?? "—"}</span>
+                  <span>₪{user.salary_regular.toLocaleString()} רגיל</span>
+                  {user.salary_manager ? <span>₪{user.salary_manager.toLocaleString()} מנהל</span> : null}
+                </div>
+                <div className="mt-1 truncate text-xs text-gray-500" dir="ltr">{user.email}</div>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="hidden md:block rounded-lg border border-gray-200">
           <table className="w-full caption-bottom text-sm">
             <TableHeader>
               <TableRow className="bg-gray-50">

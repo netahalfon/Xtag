@@ -305,8 +305,34 @@ export function PayrollReportClient({
         )}
 
         {/* Table */}
+        {/* 📱 08.12 (Tamuz): on a phone the 11-column table ran off the screen → one card per worker + a total */}
         {!isLoading && !error && rows.length > 0 && (
-          <div className="rounded-lg border">
+          <div className="space-y-2 md:hidden">
+            <div className="rounded-lg border-2 border-orange-300 bg-orange-50 p-3 text-sm">
+              <div className="font-bold">סה״כ: ₪{totals.totalSum.toLocaleString("he-IL")}</div>
+              <div className="text-gray-700">{rows.length} עובדים · {totals.totalShifts.toLocaleString("he-IL")} משמרות · {totals.totalHours.toLocaleString("he-IL")} שעות</div>
+            </div>
+            {rows.map((row, index) => (
+              <div key={index} className="rounded-lg border bg-white p-3 text-sm">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 font-semibold truncate">{row.fullName}</div>
+                  <div className="shrink-0 font-bold">₪{row.totalSum.toLocaleString("he-IL")}</div>
+                </div>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-gray-700">
+                  <span>מס׳ {row.employeeNumber}</span>
+                  <span>{row.totalShifts.toLocaleString("he-IL")} משמרות</span>
+                  <span>{row.totalHours.toLocaleString("he-IL")} שעות</span>
+                  <span>לתשלום ₪{row.amountToPay.toLocaleString("he-IL")}</span>
+                  {row.parkingSum ? <span>🅿️ ₪{row.parkingSum.toLocaleString("he-IL")}</span> : null}
+                </div>
+                <div className="mt-1 text-xs text-gray-500">🏦 {row.bankDetails}</div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!isLoading && !error && rows.length > 0 && (
+          <div className="hidden md:block rounded-lg border">
             <table className="w-full caption-bottom text-sm">
               <TableHeader>
                 <TableRow>
