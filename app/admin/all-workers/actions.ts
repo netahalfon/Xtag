@@ -37,7 +37,6 @@ export async function updateUser(updated: User) {
       phone: updated.phone,
       birth_date: updated.birth_date, // string (YYYY-MM-DD) | null
       city: updated.city,
-      notes: updated.notes,
       salary_regular: updated.salary_regular,
       salary_manager: updated.salary_manager, // number | null
       form101_pdf_path: updated.form101_pdf_path,
@@ -52,6 +51,12 @@ export async function updateUser(updated: User) {
     .eq("id", updated.id)
 
   if (error) throw new Error(error.message)
+
+  // 08.12: the admin's notes are kept apart from the user's own row (the worker can read their own row)
+  const { error: nErr } = await supabase
+    .from("user_admin_notes")
+    .upsert({ user_id: updated.id, notes: updated.notes ?? "", updated_at: new Date().toISOString() })
+  if (nErr) throw new Error(nErr.message)
 
   return { ok: true }
 }

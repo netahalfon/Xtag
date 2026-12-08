@@ -135,7 +135,7 @@ async function submitRosterAction_(rosterId: string, rows: RosterRowInput[]) {
             x.attendance === "late" && x.actual_start && r.planned_start && mins(x.actual_start) > mins(r.planned_start)
               ? `⏰ איחור ${mins(x.actual_start) - mins(r.planned_start)} דק'` : x.attendance === "late" ? "⏰ איחור" : "",
             x.attendance === "early" ? `🏁 שוחרר/ה מוקדם ב-${x.actual_end}` : "",
-            (x.note || "").trim(),
+            // 08.12: the manager's note is office-only → it stays on the roster, not on the worker's own shift row
             "📋 מהצוות באקדמיה",
           ].filter(Boolean).join(" · ");
           return {

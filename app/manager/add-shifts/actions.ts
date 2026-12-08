@@ -106,6 +106,7 @@ export async function createShiftsAction(input: CreateShiftsInput) {
   // 08.12: a manager can't read salaries any more — the DB recomputes rate/hours/pay on insert
   // (and keeps the shift 'pending'), so here a worker from the directory just gets a placeholder rate.
   const missing = workerIds.filter((id) => !salaryById.has(id));
+  const payByDb = missing.length > 0;
   if (missing.length) {
     const { data: dir } = await supabase.from("staff_directory").select("id").in("id", missing);
     for (const d of dir ?? []) salaryById.set((d as any).id, { salary_regular: 0, salary_manager: 0 });
@@ -205,7 +206,8 @@ export async function createShiftsAction(input: CreateShiftsInput) {
         location: r.location,
         notes: r.notes,
         status: r.status,
-        shift_pay_total: r.shift_pay_total,
+        // 08.12: computed by the DB on insert for a manager → not known here, so it isn't mailed
+        shift_pay_total: payByDb ? null : r.shift_pay_total,
       };
     });
 
@@ -244,7 +246,7 @@ export async function createShiftsAction(input: CreateShiftsInput) {
             total_hours: r.total_hours,
             notes: r.notes,
             status: r.status,
-            shift_pay_total: r.shift_pay_total,
+            shift_pay_total: payByDb ? null : r.shift_pay_total,
           };
         }),
       };

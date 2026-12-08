@@ -26,16 +26,17 @@ export default async function AdminAllWorkersPage() {
     .select("*")
     .order("created_at", { ascending: false });
 
-  if (usersErr) {
-    console.error("❌ Error fetching users:", usersErr.message);
-  } else {
-    console.log("✅ All users:", users);
-  }
+  if (usersErr) console.error("❌ Error fetching users:", usersErr.message);
+
+  // 08.12: the admin's notes come from their own admin-only table
+  const { data: notesRows } = await supabase.from("user_admin_notes").select("user_id, notes");
+  const notesById = new Map((notesRows ?? []).map((n: any) => [n.user_id, n.notes ?? ""]));
+  const withNotes = (users ?? []).map((u: any) => ({ ...u, notes: notesById.get(u.id) ?? "" }));
 
   // ⛔ 06.12: staff blacklist (admin sees reasons)
   const { data: bl, error: blErr } = await supabase.rpc("blacklist_marks");
   if (blErr) console.error("blacklist_marks:", blErr.message);
 
-  return <AllWorkers users={users ?? []} blacklist={(bl ?? []) as BlacklistMark[]} />
+  return <AllWorkers users={withNotes} blacklist={(bl ?? []) as BlacklistMark[]} />
 
 }
