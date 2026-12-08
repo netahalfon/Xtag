@@ -344,6 +344,7 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
                 <span className="line-through">{r.full_name}</span> · {r.role_label || "דייל"}
                 {r.checkin_at ? ` · 📍 ${r.checkin_at}` : ""} · {r.mgr_change_note}
                 <span className="text-xs text-gray-500"> ({r.mgr_change_by_name}{r.mgr_change_at ? ` ${r.mgr_change_at}` : ""})</span>
+                <SyncBadge r={r} />
               </li>
             ))}
           </ul>
@@ -415,6 +416,7 @@ function CrewRow({ r, v, workers, self, lockSelf, onChange, onReplace, onRemove 
           {r.is_extra ? <span className="ms-2 rounded bg-amber-100 px-1.5 text-xs text-amber-900">{/^הוחלף|^הוסר/.test(r.role_label || "") ? r.role_label : "לא בשיבוץ (QR)"}</span> : null}
           {r.mgr_change === "added" ? <span className="ms-2 rounded bg-blue-100 px-1.5 text-xs text-blue-900">➕ נוסף/ה ע״י {r.mgr_change_by_name}</span> : null}
           {r.mgr_change === "replaced" ? <span className="ms-2 rounded bg-blue-100 px-1.5 text-xs text-blue-900">🔄 {r.mgr_change_note}</span> : null}
+          <SyncBadge r={r} />
           {r.checkin_at ? <span className="ms-2 rounded bg-green-100 px-1.5 text-xs text-green-900">📍 {r.checkin_at}{r.checkout_at ? ` · 🏁 ${r.checkout_at}` : ""}</span> : null}
           {r.bl_level ? <BlacklistBadge mark={{ level: r.bl_level } as any} className="ms-2" /> : null}
           <div className="text-xs text-gray-600">
@@ -485,7 +487,7 @@ function CrewRow({ r, v, workers, self, lockSelf, onChange, onReplace, onRemove 
   );
 }
 
-// ⭐ 06.12 (Tamuz): the "דלפק" scale — tap the stars, the name shows; a sentence on the work (required for 1, 2, 5).
+// ⭐ 06.12 (Tamuz): the military rank scale (08.12; was "דלפק") — tap the stars, the name shows; a sentence on the work (required for 1, 2, 5).
 function StarPicker({ v, onChange }: { v: RosterRowInput; onChange: (p: Partial<RosterRowInput>) => void }) {
   const rating = v.rating || 0;
   const must = REVIEW_REQUIRED.includes(rating);
@@ -499,6 +501,7 @@ function StarPicker({ v, onChange }: { v: RosterRowInput; onChange: (p: Partial<
           ))}
         </div>
         <span className={cn("text-sm", rating ? "font-semibold" : "text-orange-700")}>{rating ? STARS[rating as 1].name : "לדרג"}</span>
+        {rating ? <span className="text-xs text-gray-500">{STARS[rating as 1].hint}</span> : null}
       </div>
       {rating ? (
         <Input value={v.review || ""} maxLength={400} onChange={(e) => onChange({ review: e.target.value })}
@@ -680,4 +683,12 @@ function CrewModal({ roster, workers, meId, state, onClose, onDone }: {
       </Card>
     </div>
   );
+}
+
+// 📅 did the change reach the Academy calendar (synced hourly)
+function SyncBadge({ r }: { r: RosterRow }) {
+  if (!r.mgr_change || !r.academy_sync) return null;
+  if (r.academy_sync === "done") return <span className="ms-2 rounded bg-green-100 px-1.5 text-xs text-green-900">📅 עודכן ביומן</span>;
+  if (r.academy_sync === "failed") return <span className="ms-2 rounded bg-amber-100 px-1.5 text-xs text-amber-900" title={r.academy_sync_note ?? ""}>⚠️ לא עודכן ביומן{r.academy_sync_note ? ` · ${r.academy_sync_note}` : ""}</span>;
+  return <span className="ms-2 rounded bg-gray-100 px-1.5 text-xs text-gray-600">⏳ יעודכן ביומן תוך שעה</span>;
 }

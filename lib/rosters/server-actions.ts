@@ -72,7 +72,7 @@ async function submitRosterAction_(rosterId: string, rows: RosterRowInput[]) {
     // ⭐ checked here too, before any shift is created (the RPC checks again on finish)
     for (const x of rows) {
       const r = byId.get(x.id);
-      // a no-show = ⭐ 1 "נפל מהעמדה" automatically (the RPC sets it) + a sentence: what happened
+      // a no-show = ⭐ 1 "עריק/ה" automatically (the RPC sets it) + a sentence: what happened
       if (r && x.attendance === "no_show" && (r.worker_id || x.worker_id) !== auth.user.id && !(x.review || "").trim())
         throw new Error(`${r.full_name || "עובד/ת"}: לא הגיע/ה — לכתוב משפט הסבר.`);
       if (!r || !CAME.includes(x.attendance || "")) continue;

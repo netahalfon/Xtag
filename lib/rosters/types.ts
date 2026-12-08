@@ -38,6 +38,8 @@ export type RosterRow = {
   mgr_change_by_name?: string | null;
   mgr_change_note?: string | null; // "במקום X: reason" / the removal reason
   mgr_change_at?: string | null; // HH:MM
+  academy_sync?: "pending" | "done" | "failed" | null; // the change → the Academy calendar
+  academy_sync_note?: string | null;
 };
 
 export type Roster = {
