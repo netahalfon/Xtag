@@ -13,3 +13,6 @@ export const listRostersAction = (...a: Parameters<typeof S.listRostersAction>) 
 export const saveRosterAction = (...a: Parameters<typeof S.saveRosterAction>) => unwrap(S.saveRosterAction(...a));
 export const submitRosterAction = (...a: Parameters<typeof S.submitRosterAction>) => unwrap(S.submitRosterAction(...a));
 export const workerHistoryAction = (...a: Parameters<typeof S.workerHistoryAction>) => unwrap(S.workerHistoryAction(...a));
+export const crewAddAction = (...a: Parameters<typeof S.crewAddAction>) => unwrap(S.crewAddAction(...a));
+export const crewReplaceAction = (...a: Parameters<typeof S.crewReplaceAction>) => unwrap(S.crewReplaceAction(...a));
+export const crewRemoveAction = (...a: Parameters<typeof S.crewRemoveAction>) => unwrap(S.crewRemoveAction(...a));

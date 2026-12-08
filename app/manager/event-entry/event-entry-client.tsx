@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { WorkerCombobox } from "../add-shifts/worker-combobox";
 import { BlacklistBadge } from "@/components/blacklist-control";
 import { ATTENDANCE_LABELS, type Attendance, type Roster, type RosterRow, type RosterRowInput } from "@/lib/rosters/types";
-import { listRostersAction, saveRosterAction, submitRosterAction } from "@/lib/rosters/actions";
+import { listRostersAction, saveRosterAction, submitRosterAction, crewAddAction, crewReplaceAction, crewRemoveAction } from "@/lib/rosters/actions";
 import { REVIEW_REQUIRED, STARS } from "@/lib/rosters/ratings";
 import { rosterQrAction, parkingAddAction, parkingEventsAction, type ParkingEvent } from "@/lib/ops/actions";
 import qrcode from "@/lib/vendor/qrcode-generator";
@@ -84,7 +84,8 @@ export default function EventEntryClient({ rosters: initial, workers, isAdmin, m
         <Card className="p-6 text-center text-gray-600">אין אירועים שמחכים להזנה 🎉</Card>
       ) : (
         waiting.map((r) => {
-          const marked = r.rows.filter((x) => x.attendance).length;
+          const crew = r.rows.filter((x) => x.mgr_change !== "removed");
+          const marked = crew.filter((x) => x.attendance).length;
           return (
             <Card key={r.id} className="p-4 cursor-pointer hover:bg-orange-50 transition-colors" onClick={() => setOpenId(r.id)}>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -95,7 +96,7 @@ export default function EventEntryClient({ rosters: initial, workers, isAdmin, m
                   </div>
                 </div>
                 <div className="text-sm">
-                  {r.rows.length} בצוות · סומנו {marked}/{r.rows.length}
+                  {crew.length} בצוות · סומנו {marked}/{crew.length}
                   {r.status === "submitting" ? <span className="ms-2 text-amber-700">(בשליחה…)</span> : null}
                 </div>
               </div>
@@ -143,6 +144,9 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
   const [dirty, setDirty] = useState(0);
   const [qr, setQr] = useState(false);
   const [park, setPark] = useState(false);
+  // ✍️ 08.12 (Tamuz): add / replace / remove crew — the event's team manager or an admin, while the event is open
+  const [crew, setCrew] = useState<null | { mode: "add" } | { mode: "replace" | "remove"; row: RosterRow }>(null);
+  const canCrew = roster.status === "open";
   // 🅿️ only the event's team manager(s) — never stewards (Tamuz 07.12)
   const iManage = roster.rows.some((r) => r.is_manager && r.worker_id === meId);
   // who is in each row — if the Academy puts another person in a row, the marks typed for the previous one are dropped
@@ -192,6 +196,8 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
       setRows((all) => merge(fresh, all));
     } catch { /* keep what we have */ }
   };
+  // after a crew change: the server's event (the new / replaced rows come in, what the manager typed stays)
+  const applyFresh = (fresh: Roster) => { onSaved(fresh); setRows((all) => merge(fresh, all)); };
   // 🔄 the form refreshes itself every 20 s (and when the phone comes back to the page) — not only with the QR open
   useEffect(() => {
     const t = setInterval(() => { if (document.visibilityState === "visible") pull(); }, 20000);
@@ -232,7 +238,9 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
     if (dirty && !window.confirm("יש סימונים שעוד לא נשמרו. הם נשמרים בטלפון כטיוטה ויחזרו כשתפתח/י את האירוע שוב.\nלצאת בכל זאת?")) return;
     onBack();
   };
-  const list = Object.values(rows);
+  // a removed person (➖ by the manager) is not part of the counts
+  const removedIds = new Set(roster.rows.filter((r) => r.mgr_change === "removed").map((r) => r.id));
+  const list = Object.values(rows).filter((x) => !removedIds.has(x.id));
   const missing = roster.rows.filter((r) => !rows[r.id]?.attendance).length;
   // ⭐ whoever came gets stars (not yourself); 1, 2 and 5 stars need a sentence on the work
   const isSelf = (r: RosterRow) => (r.worker_id || rows[r.id]?.worker_id) === meId;
@@ -315,9 +323,33 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
         </div>
       </div>
 
-      {roster.rows.map((r) => (
-        <CrewRow key={r.id} r={r} v={rows[r.id] ?? initRow(r)} workers={workers} self={isSelf(r)} lockSelf={isSelf(r) && !isAdmin} onChange={(p) => set(r.id, p)} />
+      {roster.rows.filter((r) => r.mgr_change !== "removed").map((r) => (
+        <CrewRow key={r.id} r={r} v={rows[r.id] ?? initRow(r)} workers={workers} self={isSelf(r)} lockSelf={isSelf(r) && !isAdmin} onChange={(p) => set(r.id, p)}
+          onReplace={canCrew && !r.is_extra && (isAdmin || !isSelf(r)) ? () => setCrew({ mode: "replace", row: r }) : undefined}
+          onRemove={canCrew && !r.is_extra && (isAdmin || !isSelf(r)) ? () => setCrew({ mode: "remove", row: r }) : undefined} />
       ))}
+
+      {canCrew ? (
+        <Button variant="outline" className="w-full border-dashed border-orange-400 text-orange-700" onClick={() => setCrew({ mode: "add" })}>
+          ➕ הוספת איש/ת צוות
+        </Button>
+      ) : null}
+
+      {roster.rows.some((r) => r.mgr_change === "removed") ? (
+        <details className="rounded-md border bg-gray-50 p-3 text-sm">
+          <summary className="cursor-pointer font-semibold text-gray-700">➖ הוסרו מהאירוע ({roster.rows.filter((r) => r.mgr_change === "removed").length})</summary>
+          <ul className="mt-2 space-y-1">
+            {roster.rows.filter((r) => r.mgr_change === "removed").map((r) => (
+              <li key={r.id} className="text-gray-700">
+                <span className="line-through">{r.full_name}</span> · {r.role_label || "דייל"}
+                {r.checkin_at ? ` · 📍 ${r.checkin_at}` : ""} · {r.mgr_change_note}
+                <span className="text-xs text-gray-500"> ({r.mgr_change_by_name}{r.mgr_change_at ? ` ${r.mgr_change_at}` : ""})</span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-1 text-xs text-gray-500">מי שהוסר/ה לא מקבל/ת משמרת ולא יכול/ה לסרוק QR לאירוע הזה.</div>
+        </details>
+      ) : null}
 
       {msg ? <div className={cn("rounded-md p-3 text-sm", msg.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800")}>{msg.text}</div> : null}
 
@@ -330,6 +362,7 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
       </div>
 
       {park ? <ParkingModal roster={roster} onClose={() => setPark(false)} /> : null}
+      {crew ? <CrewModal roster={roster} workers={workers} meId={meId} state={crew} onClose={() => setCrew(null)} onDone={(fresh) => { applyFresh(fresh); setCrew(null); }} /> : null}
       {qr ? <QrModal roster={roster} onPull={pull} onClose={() => { setQr(false); pull(); }} /> : null}
 
       {confirm ? (
@@ -352,7 +385,10 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
   );
 }
 
-function CrewRow({ r, v, workers, self, lockSelf, onChange }: { r: RosterRow; v: RosterRowInput; workers: Worker[]; self: boolean; lockSelf: boolean; onChange: (p: Partial<RosterRowInput>) => void }) {
+function CrewRow({ r, v, workers, self, lockSelf, onChange, onReplace, onRemove }: {
+  r: RosterRow; v: RosterRowInput; workers: Worker[]; self: boolean; lockSelf: boolean; onChange: (p: Partial<RosterRowInput>) => void;
+  onReplace?: () => void; onRemove?: () => void;
+}) {
   const came = CAME.includes(v.attendance as Attendance);
   // a QR walk-in (or someone the Academy took off the crew): the manager decides — came, or wasn't needed (07.12 review)
   // your own row (team manager): only "הגעתי"; your hours come from your own scans / the plan, the office fixes them
@@ -376,7 +412,9 @@ function CrewRow({ r, v, workers, self, lockSelf, onChange }: { r: RosterRow; v:
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className="font-semibold">{r.full_name || "—"}</span>
-          {r.is_extra ? <span className="ms-2 rounded bg-amber-100 px-1.5 text-xs text-amber-900">לא בשיבוץ (QR)</span> : null}
+          {r.is_extra ? <span className="ms-2 rounded bg-amber-100 px-1.5 text-xs text-amber-900">{/^הוחלף|^הוסר/.test(r.role_label || "") ? r.role_label : "לא בשיבוץ (QR)"}</span> : null}
+          {r.mgr_change === "added" ? <span className="ms-2 rounded bg-blue-100 px-1.5 text-xs text-blue-900">➕ נוסף/ה ע״י {r.mgr_change_by_name}</span> : null}
+          {r.mgr_change === "replaced" ? <span className="ms-2 rounded bg-blue-100 px-1.5 text-xs text-blue-900">🔄 {r.mgr_change_note}</span> : null}
           {r.checkin_at ? <span className="ms-2 rounded bg-green-100 px-1.5 text-xs text-green-900">📍 {r.checkin_at}{r.checkout_at ? ` · 🏁 ${r.checkout_at}` : ""}</span> : null}
           {r.bl_level ? <BlacklistBadge mark={{ level: r.bl_level } as any} className="ms-2" /> : null}
           <div className="text-xs text-gray-600">
@@ -395,6 +433,12 @@ function CrewRow({ r, v, workers, self, lockSelf, onChange }: { r: RosterRow; v:
         </div>
       </div>
 
+      {onReplace || onRemove ? (
+        <div className="flex gap-3 text-xs">
+          {onReplace ? <button type="button" onClick={onReplace} className="text-blue-700 underline">🔄 החלפה</button> : null}
+          {onRemove ? <button type="button" onClick={onRemove} className="text-red-700 underline">➖ הורדה מהאירוע</button> : null}
+        </div>
+      ) : null}
       {!r.worker_id ? (
         <div className="rounded-md bg-red-50 p-2 text-xs text-red-800 space-y-1">
           <div>⚠️ השם מהיומן לא נמצא בפורטל. אם הגיע/ה: לבחור את העובד/ת מהרשימה (אחרת לא תיווצר משמרת).</div>
@@ -544,6 +588,95 @@ function ParkingModal({ roster, onClose }: { roster: Roster; onClose: () => void
             </form>
           )}
         {msg ? <div className={msg.ok ? "text-sm text-green-700" : "text-sm text-red-700"}>{msg.text}</div> : null}
+      </Card>
+    </div>
+  );
+}
+
+/** ✍️ 08.12 (Tamuz): ➕ add · 🔄 replace · ➖ remove a crew member of an automatic (Academy) event.
+ *  The change is locked: the hourly crew update from the Academy never overwrites it. The office sees every change (🚨). */
+function CrewModal({ roster, workers, meId, state, onClose, onDone }: {
+  roster: Roster; workers: Worker[]; meId: string;
+  state: { mode: "add" } | { mode: "replace" | "remove"; row: RosterRow };
+  onClose: () => void; onDone: (fresh: Roster) => void;
+}) {
+  const row = state.mode === "add" ? null : state.row;
+  // the default hours of a new person: the team manager's row (or the first crew row)
+  const ref = roster.rows.find((r) => r.is_manager && r.worker_id === meId) || roster.rows.find((r) => r.planned_start && !r.is_extra);
+  const [worker, setWorker] = useState("");
+  const [role, setRole] = useState("דייל");
+  const [start, setStart] = useState(ref?.planned_start || "");
+  const [end, setEnd] = useState(ref?.planned_end || "");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const inCrew = new Set(roster.rows.filter((r) => !r.is_extra && r.mgr_change !== "removed" && r.worker_id).map((r) => r.worker_id as string));
+  const choices = workers.filter((w) => !inCrew.has(w.id));
+  const go = async (force = false) => {
+    setErr("");
+    if (state.mode !== "remove" && !worker) { setErr("לבחור עובד/ת."); return; }
+    if (state.mode === "add" && (!start || !end)) { setErr("למלא שעת התחלה וסיום."); return; }
+    if (state.mode === "remove" && reason.trim().length < 2) { setErr("לכתוב בקצרה למה מורידים."); return; }
+    setBusy(true);
+    try {
+      const fresh = state.mode === "add" ? await crewAddAction(roster.id, worker, role, start, end, force)
+        : state.mode === "replace" ? await crewReplaceAction(row!.id, worker, reason, force)
+        : await crewRemoveAction(row!.id, reason);
+      onDone(fresh);
+    } catch (e: any) {
+      const m = e?.message || "לא נשמר";
+      // ⚠️ on the staff blacklist: the manager decides, knowingly
+      if (!force && m.includes("ברשימה השחורה") && window.confirm(m + "\nלהמשיך בכל זאת?")) { setBusy(false); return go(true); }
+      setErr(m);
+    } finally { setBusy(false); }
+  };
+  const title = state.mode === "add" ? "➕ הוספת איש/ת צוות" : state.mode === "replace" ? `🔄 החלפה של ${row!.full_name}` : `➖ הורדה של ${row!.full_name}`;
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" onClick={onClose}>
+      <Card dir="rtl" className="w-full max-w-md rounded-b-none sm:rounded-b-xl p-5 space-y-3 text-black max-h-[90dvh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-bold">{title}</h3>
+          <button type="button" className="text-gray-500" onClick={onClose}>✕</button>
+        </div>
+        {state.mode !== "remove" ? (
+          <div className="space-y-1">
+            <WorkerCombobox workers={choices} value={worker} onChange={setWorker} label={state.mode === "replace" ? "מי נכנס/ת במקום" : "עובד/ת"} placeholder="חיפוש לפי שם" />
+          </div>
+        ) : null}
+        {state.mode === "add" ? (
+          <>
+            <label className="block text-sm">תפקיד
+              <select value={role} onChange={(e) => setRole(e.target.value)} className="mt-1 block w-full rounded-md border p-2 text-base">
+                <option value="דייל">דייל</option>
+                <option value="מנהל צוות">מנהל צוות</option>
+                <option value="גיבוי">גיבוי</option>
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-2 text-sm">
+              <label className="block">התחלה<Input type="time" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+              <label className="block">סיום<Input type="time" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+            </div>
+          </>
+        ) : null}
+        {state.mode === "replace" ? (
+          <>
+            <div className="text-xs text-gray-600">התפקיד והשעות נשארים כמו בשורה ({row!.role_label || "דייל"}{row!.planned_start ? ` · ${row!.planned_start}-${row!.planned_end || "?"}` : ""}).
+              {row!.checkin_at ? ` ${row!.full_name} כבר סרק/ה QR: השורה שלו/ה נשארת עם תווית "הוחלף", ולהחליט עליה בסוף (עבד/ה או לא נדרש/ה).` : ""}</div>
+            <Input value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="סיבה (לא חובה), למשל: חולה" />
+          </>
+        ) : null}
+        {state.mode === "remove" ? (
+          <>
+            <div className="text-sm text-gray-700">{row!.full_name} יוסר/תוסר מהאירוע: לא תיווצר משמרת, ולא יהיה אפשר לסרוק QR. השורה נשמרת למשרד.</div>
+            <Input value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="למה? (חובה), למשל: לא היה צורך / הודיע/ה שלא מגיע/ה"
+              className={cn(reason.trim().length < 2 && "border-red-300")} autoFocus />
+          </>
+        ) : null}
+        {err ? <div className="text-sm text-red-700">{err}</div> : null}
+        <div className="text-xs text-gray-500">השינוי נשמר מיד ונעול: העדכון מהאקדמיה לא ידרוס אותו. המשרד רואה כל שינוי.</div>
+        <Button disabled={busy} onClick={() => go()} className={cn("w-full text-white", state.mode === "remove" ? "bg-red-600 hover:bg-red-700" : "bg-orange-600 hover:bg-orange-700")}>
+          {busy ? "שומר…" : state.mode === "add" ? "הוספה לצוות" : state.mode === "replace" ? "החלפה" : "הורדה מהאירוע"}
+        </Button>
       </Card>
     </div>
   );

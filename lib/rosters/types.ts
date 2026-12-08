@@ -33,6 +33,11 @@ export type RosterRow = {
   checkout_at?: string | null;
   bl_level: "block" | "check" | null;
   has_shift: boolean;
+  // ✍️ 08.12: changed by the team manager in the portal (locked: the Academy push never overwrites it)
+  mgr_change?: "added" | "replaced" | "removed" | null;
+  mgr_change_by_name?: string | null;
+  mgr_change_note?: string | null; // "במקום X: reason" / the removal reason
+  mgr_change_at?: string | null; // HH:MM
 };
 
 export type Roster = {

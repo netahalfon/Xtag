@@ -18,6 +18,15 @@ function heError(msg: string) {
   if (/not claimed/.test(msg)) return "השליחה נקטעה. לרענן ולנסות שוב.";
   if (/rating required/.test(msg)) return "חסר דירוג ⭐ למי שהגיע/ה.";
   if (/review required/.test(msg)) return "בדירוג של 1, 2 או 5 כוכבים צריך משפט על העבודה.";
+  // ✍️ 08.12: crew changes
+  if (/already in crew/.test(msg)) return "העובד/ת כבר בצוות של האירוע הזה.";
+  if (/bad time/.test(msg)) return "שעות לא תקינות (צריך התחלה וסיום).";
+  { const m = /blacklisted (\w+)/.exec(msg); if (m) return `⚠️ העובד/ת ברשימה השחורה (${m[1] === "block" ? "⛔ חסום/ה" : "לבדוק"}).`; }
+  if (/not yourself/.test(msg)) return "אי אפשר להחליף או להוריד את עצמך. לפנות למשרד.";
+  if (/reason required/.test(msg)) return "לכתוב בקצרה למה מורידים.";
+  if (/event closed/.test(msg)) return "האירוע כבר נשלח (או בשליחה): אי אפשר לשנות את הצוות.";
+  if (/same worker/.test(msg)) return "זה אותו עובד/ת.";
+  if (/row not in crew/.test(msg)) return "אפשר להחליף רק מישהו מהצוות.";
   return msg;
 }
 
@@ -58,7 +67,7 @@ async function submitRosterAction_(rosterId: string, rows: RosterRowInput[]) {
   const byId = new Map(roster.rows.map((r) => [r.id, r]));
 
   try {
-    const missing = roster.rows.filter((r) => !rows.find((x) => x.id === r.id)?.attendance);
+    const missing = roster.rows.filter((r) => r.mgr_change !== "removed" && !rows.find((x) => x.id === r.id)?.attendance);
     if (missing.length) throw new Error(`חסר סימון נוכחות ל-${missing.length} מהצוות.`);
     // ⭐ checked here too, before any shift is created (the RPC checks again on finish)
     for (const x of rows) {
@@ -86,7 +95,7 @@ async function submitRosterAction_(rosterId: string, rows: RosterRowInput[]) {
     const toShift = rows
       .filter((x) => {
         const r = byId.get(x.id);
-        return r && CAME.includes(x.attendance || "") && !r.has_shift;
+        return r && r.mgr_change !== "removed" && CAME.includes(x.attendance || "") && !r.has_shift;
       })
       .sort((a, b) => Number(!!byId.get(a.id)!.is_extra) - Number(!!byId.get(b.id)!.is_extra))
       .filter((x) => {
@@ -154,6 +163,26 @@ async function submitRosterAction_(rosterId: string, rows: RosterRowInput[]) {
   }
 }
 
+/** ✍️ 08.12 (Tamuz): the event's team manager (or an admin) changes the crew — the RPCs check who and when. */
+async function crewAddAction_(rosterId: string, workerId: string, role: string, start: string, end: string, force = false): Promise<Roster> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("roster_crew_add", { p_roster: rosterId, p_worker: workerId, p_role: role, p_start: start, p_end: end, p_force: force });
+  if (error) throw new Error(heError(error.message));
+  return data as Roster;
+}
+async function crewReplaceAction_(rowId: string, workerId: string, reason: string, force = false): Promise<Roster> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("roster_crew_replace", { p_row: rowId, p_worker: workerId, p_reason: reason, p_force: force });
+  if (error) throw new Error(heError(error.message));
+  return data as Roster;
+}
+async function crewRemoveAction_(rowId: string, reason: string): Promise<Roster> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("roster_crew_remove", { p_row: rowId, p_reason: reason });
+  if (error) throw new Error(heError(error.message));
+  return data as Roster;
+}
+
 /** ⭐ Admin only (the RPC checks): a worker's score + every sent event with its rating and review. */
 async function workerHistoryAction_(workerId: string): Promise<WorkerHistory> {
   const supabase = await createClient();
@@ -173,3 +202,6 @@ export async function listRostersAction(...a: Parameters<typeof listRostersActio
 export async function saveRosterAction(...a: Parameters<typeof saveRosterAction_>) { return guard(() => saveRosterAction_(...a)); }
 export async function submitRosterAction(...a: Parameters<typeof submitRosterAction_>) { return guard(() => submitRosterAction_(...a)); }
 export async function workerHistoryAction(...a: Parameters<typeof workerHistoryAction_>) { return guard(() => workerHistoryAction_(...a)); }
+export async function crewAddAction(...a: Parameters<typeof crewAddAction_>) { return guard(() => crewAddAction_(...a)); }
+export async function crewReplaceAction(...a: Parameters<typeof crewReplaceAction_>) { return guard(() => crewReplaceAction_(...a)); }
+export async function crewRemoveAction(...a: Parameters<typeof crewRemoveAction_>) { return guard(() => crewRemoveAction_(...a)); }
