@@ -12,20 +12,32 @@
 begin;
 
 -- 1 ───────────────────────────────────────────────────────────────────────────
+-- the rate lookup runs with owner rights, but ONLY from inside a trigger (pg_trigger_depth), so it can't be called as an RPC
+create or replace function public.shift_rate_internal_(p_worker uuid, p_role text)
+returns numeric language plpgsql stable security definer set search_path = public as $$
+declare r numeric;
+begin
+  if pg_trigger_depth() < 1 then raise exception 'forbidden' using errcode = '42501'; end if;
+  select case when p_role = 'manager' then u.salary_manager else u.salary_regular end into r from public.users u where u.id = p_worker;
+  if not found then raise exception 'worker not found' using errcode = '22023'; end if;
+  return coalesce(r, 0);
+end; $$;
+revoke all on function public.shift_rate_internal_(uuid, text) from public, anon;
+grant execute on function public.shift_rate_internal_(uuid, text) to authenticated;
+
+-- SECURITY INVOKER on purpose: current_user is the real caller ('authenticated' from the API,
+-- the function owner inside the roster/office RPCs, which are left alone)
 create or replace function public.shifts_insert_guard_()
-returns trigger language plpgsql security definer set search_path = public as $$
-declare r numeric; mins int;
+returns trigger language plpgsql security invoker set search_path = public as $$
+declare mins int;
 begin
   if current_user <> 'authenticated' or public.is_admin() then return new; end if;
-  select case when new.role = 'manager' then u.salary_manager else u.salary_regular end into r
-    from public.users u where u.id = new.worker_id;
-  if not found then raise exception 'worker not found' using errcode = '22023'; end if;
   if new.start_time is null or new.end_time is null then raise exception 'bad time' using errcode = '22023'; end if;
   mins := (extract(epoch from (new.end_time - new.start_time)) / 60)::int;
   if mins < 0 then mins := mins + 1440; end if;
   new.status := 'pending';
   new.approved_at := null;
-  new.hourly_rate := coalesce(r, 0);
+  new.hourly_rate := public.shift_rate_internal_(new.worker_id, new.role);
   new.total_hours := round(mins / 60.0, 2);
   new.wage_bonus := 0;
   new.travel_amount := 25;
