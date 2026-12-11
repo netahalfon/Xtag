@@ -12,6 +12,9 @@ async function unwrap<T>(p: Promise<T | ActErr>): Promise<T> {
 export const listRostersAction = (...a: Parameters<typeof S.listRostersAction>) => unwrap(S.listRostersAction(...a));
 export const saveRosterAction = (...a: Parameters<typeof S.saveRosterAction>) => unwrap(S.saveRosterAction(...a));
 export const submitRosterAction = (...a: Parameters<typeof S.submitRosterAction>) => unwrap(S.submitRosterAction(...a));
+export const listRetroAction = (...a: Parameters<typeof S.listRetroAction>) => unwrap(S.listRetroAction(...a));
+export const openRetroAction = (...a: Parameters<typeof S.openRetroAction>) => unwrap(S.openRetroAction(...a));
+export const dayShiftsAction = (...a: Parameters<typeof S.dayShiftsAction>) => unwrap(S.dayShiftsAction(...a));
 export const workerHistoryAction = (...a: Parameters<typeof S.workerHistoryAction>) => unwrap(S.workerHistoryAction(...a));
 export const crewAddAction = (...a: Parameters<typeof S.crewAddAction>) => unwrap(S.crewAddAction(...a));
 export const crewReplaceAction = (...a: Parameters<typeof S.crewReplaceAction>) => unwrap(S.crewReplaceAction(...a));

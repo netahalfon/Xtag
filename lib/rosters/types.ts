@@ -65,6 +65,15 @@ export type RosterRowInput = {
   note?: string | null;
   rating?: number | null; // ⭐ 1–5, whoever came (not yourself)
   review?: string | null; // required for 1, 2 and 5 stars
+  dup?: DupChoice | null; // 🕓 retro: the worker already has another shift that day
+};
+
+/** 🕓 11.12 retro entry: the worker already has a shift that day → don't create another / create it, it's a different one. */
+export type DupChoice = "skip" | "add";
+export type DayShift = { worker_id: string; event_name: string | null; start: string; end: string; status: string };
+export type RetroEvent = {
+  src_event_id: string; quote: string | null; event_name: string; event_date: string; location: string | null;
+  days_left: number; crew: number; unmatched: number; with_shift: number;
 };
 
 /** ⭐ wave 3: the worker card (admin). */

@@ -5,7 +5,7 @@
 // (same pay rules, same mails, status pending → admin approves).
 import { createClient } from "@/lib/supabase/server";
 import { createShiftsAction } from "@/app/manager/add-shifts/actions";
-import type { Roster, RosterRowInput, WorkerHistory } from "./types";
+import type { DayShift, RetroEvent, Roster, RosterRowInput, WorkerHistory } from "./types";
 
 function heError(msg: string) {
   if (/not authenticated|jwt|JWT|session/i.test(msg)) return "החיבור פג. לרענן את הדף ולהתחבר מחדש (הסימונים שמורים בטלפון).";
@@ -25,6 +25,8 @@ function heError(msg: string) {
   if (/not yourself/.test(msg)) return "אי אפשר להחליף או להוריד את עצמך. לפנות למשרד.";
   if (/reason required/.test(msg)) return "לכתוב בקצרה למה מורידים.";
   if (/event closed/.test(msg)) return "האירוע כבר נשלח (או בשליחה): אי אפשר לשנות את הצוות.";
+  if (/window closed/.test(msg)) return "עברו יותר משבועיים מהאירוע: ההזנה נסגרה. לפנות למשרד.";
+  if (/event not found/.test(msg)) return "האירוע לא נמצא (אולי נמחק מהיומן). לרענן את הדף.";
   if (/same worker/.test(msg)) return "זה אותו עובד/ת.";
   if (/row not in crew/.test(msg)) return "אפשר להחליף רק מישהו מהצוות.";
   return msg;
@@ -54,7 +56,7 @@ async function saveRosterAction_(rosterId: string, rows: RosterRowInput[]): Prom
  * Send to payroll: claim the event (one submit per event-day), create the shifts of whoever came,
  * then close it with the attendance (no-show → ⚠️ on the staff blacklist, in the RPC).
  */
-async function submitRosterAction_(rosterId: string, rows: RosterRowInput[]) {
+async function submitRosterAction_(rosterId: string, rows: RosterRowInput[], retro = false) {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth?.user) throw new Error(heError("not authenticated"));
@@ -92,7 +94,7 @@ async function submitRosterAction_(rosterId: string, rows: RosterRowInput[]) {
     // (review 07.12 #4); a worker who already has a shift from another row of this event is skipped too
     const already = new Set(roster.rows.filter((r) => r.has_shift && r.worker_id).map((r) => r.worker_id as string));
     const seen = new Set<string>();
-    const toShift = rows
+    let toShift = rows
       .filter((x) => {
         const r = byId.get(x.id);
         return r && r.mgr_change !== "removed" && CAME.includes(x.attendance || "") && !r.has_shift;
@@ -105,6 +107,19 @@ async function submitRosterAction_(rosterId: string, rows: RosterRowInput[]) {
         seen.add(wid);
         return true;
       });
+    // 🕓 11.12 retro: someone who already has another shift that day (a manual entry under another name, or another event)
+    // gets a second one only if the sender said so — otherwise the same work could be paid twice
+    if (retro && toShift.length) {
+      const wid = (x: RosterRowInput) => (byId.get(x.id)!.worker_id || x.worker_id) as string;
+      const { data: day, error: dayErr } = await supabase.rpc("roster_day_shifts", { p_roster: rosterId, p_workers: toShift.map(wid).filter(Boolean) });
+      if (dayErr) throw new Error(dayErr.message);
+      const has = new Set(((day ?? []) as DayShift[]).map((d) => d.worker_id));
+      for (const x of toShift) {
+        if (has.has(wid(x)) && x.dup !== "skip" && x.dup !== "add")
+          throw new Error(`${byId.get(x.id)!.full_name || "עובד/ת"}: כבר יש משמרת ביום הזה — לבחור אם להוסיף עוד אחת.`);
+      }
+      toShift = toShift.filter((x) => !(has.has(wid(x)) && x.dup === "skip"));
+    }
     // 🔒 07.12 review: a team manager's own hours = the server's (their scans / the plan), never what the page sent
     const hrs = (x: RosterRowInput) => {
       const r = byId.get(x.id)!;
@@ -163,6 +178,26 @@ async function submitRosterAction_(rosterId: string, rows: RosterRowInput[]) {
   }
 }
 
+/** 🕓 11.12 (Tamuz): retro entry — past events (14 days) that have no roster yet; opening one makes it a normal roster. */
+async function listRetroAction_(): Promise<RetroEvent[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("retro_list");
+  if (error) throw new Error(heError(error.message));
+  return (data ?? []) as RetroEvent[];
+}
+async function openRetroAction_(srcEventId: string): Promise<Roster> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("retro_open", { p_src: srcEventId });
+  if (error) throw new Error(heError(error.message));
+  return data as Roster;
+}
+async function dayShiftsAction_(rosterId: string, workerIds: string[]): Promise<DayShift[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("roster_day_shifts", { p_roster: rosterId, p_workers: workerIds });
+  if (error) throw new Error(heError(error.message));
+  return (data ?? []) as DayShift[];
+}
+
 /** ✍️ 08.12 (Tamuz): the event's team manager (or an admin) changes the crew — the RPCs check who and when. */
 async function crewAddAction_(rosterId: string, workerId: string, role: string, start: string, end: string, force = false): Promise<Roster> {
   const supabase = await createClient();
@@ -201,6 +236,9 @@ async function guard<T>(f: () => Promise<T>): Promise<T | ActErr> {
 export async function listRostersAction(...a: Parameters<typeof listRostersAction_>) { return guard(() => listRostersAction_(...a)); }
 export async function saveRosterAction(...a: Parameters<typeof saveRosterAction_>) { return guard(() => saveRosterAction_(...a)); }
 export async function submitRosterAction(...a: Parameters<typeof submitRosterAction_>) { return guard(() => submitRosterAction_(...a)); }
+export async function listRetroAction(...a: Parameters<typeof listRetroAction_>) { return guard(() => listRetroAction_(...a)); }
+export async function openRetroAction(...a: Parameters<typeof openRetroAction_>) { return guard(() => openRetroAction_(...a)); }
+export async function dayShiftsAction(...a: Parameters<typeof dayShiftsAction_>) { return guard(() => dayShiftsAction_(...a)); }
 export async function workerHistoryAction(...a: Parameters<typeof workerHistoryAction_>) { return guard(() => workerHistoryAction_(...a)); }
 export async function crewAddAction(...a: Parameters<typeof crewAddAction_>) { return guard(() => crewAddAction_(...a)); }
 export async function crewReplaceAction(...a: Parameters<typeof crewReplaceAction_>) { return guard(() => crewReplaceAction_(...a)); }

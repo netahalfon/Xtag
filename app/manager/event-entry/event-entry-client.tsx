@@ -9,17 +9,17 @@ import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { WorkerCombobox } from "../add-shifts/worker-combobox";
 import { BlacklistBadge } from "@/components/blacklist-control";
-import { ATTENDANCE_LABELS, type Attendance, type Roster, type RosterRow, type RosterRowInput } from "@/lib/rosters/types";
-import { listRostersAction, saveRosterAction, submitRosterAction, crewAddAction, crewReplaceAction, crewRemoveAction } from "@/lib/rosters/actions";
+import { ATTENDANCE_LABELS, type Attendance, type DayShift, type DupChoice, type Roster, type RosterRow, type RosterRowInput } from "@/lib/rosters/types";
+import { listRostersAction, saveRosterAction, submitRosterAction, crewAddAction, crewReplaceAction, crewRemoveAction, dayShiftsAction } from "@/lib/rosters/actions";
 import { REVIEW_REQUIRED, STARS } from "@/lib/rosters/ratings";
 import { rosterQrAction, parkingAddAction, parkingEventsAction, type ParkingEvent } from "@/lib/ops/actions";
 import qrcode from "@/lib/vendor/qrcode-generator";
 import { receiptFormData } from "@/lib/compress-receipt";
 
-type Worker = { id: string; email: string; full_name: string; employee_number?: string | null };
+export type Worker = { id: string; email: string; full_name: string; employee_number?: string | null };
 type Props = { rosters: Roster[]; workers: Worker[]; isAdmin: boolean; meId: string; loadError: string | null };
 
-const fmtDate = (d: string) => {
+export const fmtDate = (d: string) => {
   const [y, m, day] = d.split("-");
   return `${day}.${m}.${y}`;
 };
@@ -29,7 +29,7 @@ const lateMin = (plan: string | null, real: string) => {
   const m = (t: string) => +t.split(":")[0] * 60 + +t.split(":")[1];
   return Math.max(0, m(real) - m(plan)) || null;
 };
-const isToday = (d: string) => d === new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+export const isToday = (d: string) => d === new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
 // 📱 QR works on the event day (and the night after it)
 const qrDay = (d: string) => isToday(d) || d === new Date(Date.now() - 864e5).toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
 
@@ -114,7 +114,8 @@ export default function EventEntryClient({ rosters: initial, workers, isAdmin, m
   );
 }
 
-function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
+export function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved, retro = false }: {
+  retro?: boolean; // 🕓 11.12: entered after the fact (/manager/retro-entry)
   roster: Roster; workers: Worker[]; isAdmin: boolean; meId: string; onBack: () => void; onSaved: (r: Roster) => void;
 }) {
   // ✍️ per row: only the FIELDS the manager changed. Everything else (QR check-in times, walk-ins) always comes
@@ -254,7 +255,23 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
     return (v?.attendance === "late" && (!v.actual_start || v.actual_start === r.planned_start)) ||
       (v?.attendance === "early" && (!v.actual_end || v.actual_end === r.planned_end));
   }).length;
-  const blocked = missing + unrated + noReview + noHour;
+  // 🕓 retro: what each worker already has that day (a manual entry / another event) — a second shift only by choice
+  const [dayShifts, setDayShifts] = useState<DayShift[]>([]);
+  const [dups, setDups] = useState<Record<string, DupChoice>>({});
+  const picked = retro ? Object.values(rows).map((x) => x.worker_id).filter(Boolean).sort().join(",") : "";
+  useEffect(() => {
+    if (!retro) return;
+    let live = true;
+    dayShiftsAction(roster.id, picked ? picked.split(",") : []).then((d) => { if (live) setDayShifts(d); }).catch(() => { /* the send checks again */ });
+    return () => { live = false; };
+  }, [retro, roster.id, picked]);
+  const dupOf = (r: RosterRow) => {
+    const w = r.worker_id || rows[r.id]?.worker_id;
+    return retro && w && cameRow(r) && !r.has_shift && r.mgr_change !== "removed" ? dayShifts.filter((d) => d.worker_id === w) : [];
+  };
+  const noDup = roster.rows.filter((r) => dupOf(r).length && !dups[r.id]).length;
+  const dupSkips = roster.rows.filter((r) => dupOf(r).length && dups[r.id] === "skip").length;
+  const blocked = missing + unrated + noReview + noHour + noDup;
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
     list.forEach((x) => { if (x.attendance) c[x.attendance] = (c[x.attendance] || 0) + 1; });
@@ -278,7 +295,7 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
   const send = async () => {
     setConfirm(false);
     setBusy("send");
-    try { setSent(await submitRosterAction(roster.id, await freshList())); clearTouched(); }
+    try { setSent(await submitRosterAction(roster.id, (await freshList()).map((x) => ({ ...x, dup: dups[x.id] ?? null })), retro)); clearTouched(); }
     catch (e: any) { setMsg({ ok: false, text: e?.message || "לא נשלח" }); }
     finally { setBusy(""); }
   };
@@ -319,12 +336,13 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
           {missing ? <span className="text-red-700 me-3">חסר סימון: {missing}</span> : null}
           {unrated ? <span className="text-red-700 me-3">חסר דירוג: {unrated}</span> : null}
           {noReview ? <span className="text-red-700 me-3">חסר משפט על העבודה: {noReview}</span> : null}
-          {noHour ? <span className="text-red-700">חסרה שעה (איחור / שחרור מוקדם): {noHour}</span> : null}
+          {noHour ? <span className="text-red-700 me-3">חסרה שעה (איחור / שחרור מוקדם): {noHour}</span> : null}
+          {noDup ? <span className="text-red-700">כבר יש משמרת ביום הזה, לבחור: {noDup}</span> : null}
         </div>
       </div>
 
       {roster.rows.filter((r) => r.mgr_change !== "removed").map((r) => (
-        <CrewRow key={r.id} r={r} v={rows[r.id] ?? initRow(r)} workers={workers} self={isSelf(r)} lockSelf={isSelf(r) && !isAdmin} onChange={(p) => set(r.id, p)}
+        <CrewRow key={r.id} r={r} retro={retro} dayShifts={dupOf(r)} dup={dups[r.id]} onDup={(c) => setDups((all) => ({ ...all, [r.id]: c }))} v={rows[r.id] ?? initRow(r)} workers={workers} self={isSelf(r)} lockSelf={isSelf(r) && !isAdmin} onChange={(p) => set(r.id, p)}
           onReplace={canCrew && !r.is_extra && (isAdmin || !isSelf(r)) ? () => setCrew({ mode: "replace", row: r }) : undefined}
           onRemove={canCrew && !r.is_extra && (isAdmin || !isSelf(r)) ? () => setCrew({ mode: "remove", row: r }) : undefined} />
       ))}
@@ -344,7 +362,7 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
                 <span className="line-through">{r.full_name}</span> · {r.role_label || "דייל"}
                 {r.checkin_at ? ` · 📍 ${r.checkin_at}` : ""} · {r.mgr_change_note}
                 <span className="text-xs text-gray-500"> ({r.mgr_change_by_name}{r.mgr_change_at ? ` ${r.mgr_change_at}` : ""})</span>
-                <SyncBadge r={r} />
+                {retro ? null : <SyncBadge r={r} />}
               </li>
             ))}
           </ul>
@@ -371,7 +389,7 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
           <Card className="max-w-md p-5 space-y-3 text-black" onClick={(e) => e.stopPropagation()}>
             <h3 className="font-bold">לשלוח למשכורות?</h3>
             <p className="text-sm">
-              ייווצרו משמרות למי שהגיע/ה ({(counts.arrived || 0) + (counts.late || 0) + (counts.early || 0)}) לפי השעות בפועל, ממתינות לאישור משרד.
+              ייווצרו משמרות למי שהגיע/ה ({(counts.arrived || 0) + (counts.late || 0) + (counts.early || 0) - dupSkips}) לפי השעות בפועל, ממתינות לאישור משרד.
               {counts.no_show ? ` ${counts.no_show} שלא הגיעו יסומנו ⚠️ "לבדוק" ברשימה השחורה.` : ""}
               {" "}אחרי השליחה אי אפשר לשלוח שוב את האירוע הזה.
             </p>
@@ -386,7 +404,8 @@ function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved }: {
   );
 }
 
-function CrewRow({ r, v, workers, self, lockSelf, onChange, onReplace, onRemove }: {
+function CrewRow({ r, v, workers, self, lockSelf, onChange, onReplace, onRemove, retro, dayShifts, dup, onDup }: {
+  retro: boolean; dayShifts: DayShift[]; dup?: DupChoice; onDup: (c: DupChoice) => void;
   r: RosterRow; v: RosterRowInput; workers: Worker[]; self: boolean; lockSelf: boolean; onChange: (p: Partial<RosterRowInput>) => void;
   onReplace?: () => void; onRemove?: () => void;
 }) {
@@ -416,7 +435,7 @@ function CrewRow({ r, v, workers, self, lockSelf, onChange, onReplace, onRemove 
           {r.is_extra ? <span className="ms-2 rounded bg-amber-100 px-1.5 text-xs text-amber-900">{/^הוחלף|^הוסר/.test(r.role_label || "") ? r.role_label : "לא בשיבוץ (QR)"}</span> : null}
           {r.mgr_change === "added" ? <span className="ms-2 rounded bg-blue-100 px-1.5 text-xs text-blue-900">➕ נוסף/ה ע״י {r.mgr_change_by_name}</span> : null}
           {r.mgr_change === "replaced" ? <span className="ms-2 rounded bg-blue-100 px-1.5 text-xs text-blue-900">🔄 {r.mgr_change_note}</span> : null}
-          <SyncBadge r={r} />
+          {retro ? null : <SyncBadge r={r} />}
           {r.checkin_at ? <span className="ms-2 rounded bg-green-100 px-1.5 text-xs text-green-900">📍 {r.checkin_at}{r.checkout_at ? ` · 🏁 ${r.checkout_at}` : ""}</span> : null}
           {r.bl_level ? <BlacklistBadge mark={{ level: r.bl_level } as any} className="ms-2" /> : null}
           <div className="text-xs text-gray-600">
@@ -449,6 +468,15 @@ function CrewRow({ r, v, workers, self, lockSelf, onChange, onReplace, onRemove 
       ) : null}
       {r.has_shift && came ? (
         <div className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">כבר הוזנה משמרת לעובד/ת הזה/ו לאירוע הזה: לא תיווצר משמרת נוספת.</div>
+      ) : null}
+
+      {dayShifts.length ? (
+        <div className={cn("rounded-md border bg-amber-50 p-2 text-xs text-amber-900 space-y-1", dup ? "border-amber-200" : "border-red-400")}>
+          <div>⚠️ כבר יש משמרת ביום הזה: {dayShifts.map((d) => `${d.event_name || "ללא שם"} ${d.start}-${d.end}${d.status === "approved" ? " (אושרה)" : ""}`).join(" · ")}</div>
+          {([["skip", "זו אותה עבודה: לא ליצור משמרת"], ["add", "עבודה אחרת: ליצור משמרת נוספת"]] as [DupChoice, string][]).map(([c, label]) => (
+            <label key={c} className="flex items-center gap-2"><input type="radio" name={`dup-${r.id}`} checked={dup === c} onChange={() => onDup(c)} />{label}</label>
+          ))}
+        </div>
       ) : null}
 
       {r.is_extra && !v.attendance ? (

@@ -18,6 +18,7 @@ const navItemsWorker = [
 const navItemsManager = [
   ...navItemsWorker,
   { name: "📋 הזנה מאירוע", href: "/manager/event-entry" },
+  { name: "🕓 הזנה בדיעבד", href: "/manager/retro-entry" },
   { name: "הוספת משמרת", href: "/manager/add-shifts" },
   { name: "🅿️ חנייה", href: "/manager/parking" },
   { name: "📖 מדריך למנהל צוות", href: "/manager/guide" },
