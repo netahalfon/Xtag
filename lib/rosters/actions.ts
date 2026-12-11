@@ -14,6 +14,8 @@ export const saveRosterAction = (...a: Parameters<typeof S.saveRosterAction>) =>
 export const submitRosterAction = (...a: Parameters<typeof S.submitRosterAction>) => unwrap(S.submitRosterAction(...a));
 export const listRetroAction = (...a: Parameters<typeof S.listRetroAction>) => unwrap(S.listRetroAction(...a));
 export const openRetroAction = (...a: Parameters<typeof S.openRetroAction>) => unwrap(S.openRetroAction(...a));
+export const retroPullAction = (...a: Parameters<typeof S.retroPullAction>) => unwrap(S.retroPullAction(...a));
+export const retroPullStatusAction = (...a: Parameters<typeof S.retroPullStatusAction>) => unwrap(S.retroPullStatusAction(...a));
 export const dayShiftsAction = (...a: Parameters<typeof S.dayShiftsAction>) => unwrap(S.dayShiftsAction(...a));
 export const workerHistoryAction = (...a: Parameters<typeof S.workerHistoryAction>) => unwrap(S.workerHistoryAction(...a));
 export const crewAddAction = (...a: Parameters<typeof S.crewAddAction>) => unwrap(S.crewAddAction(...a));

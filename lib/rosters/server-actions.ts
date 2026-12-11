@@ -5,7 +5,7 @@
 // (same pay rules, same mails, status pending → admin approves).
 import { createClient } from "@/lib/supabase/server";
 import { createShiftsAction } from "@/app/manager/add-shifts/actions";
-import type { DayShift, RetroEvent, Roster, RosterRowInput, WorkerHistory } from "./types";
+import type { DayShift, RetroEvent, RetroPull, Roster, RosterRowInput, WorkerHistory } from "./types";
 
 function heError(msg: string) {
   if (/not authenticated|jwt|JWT|session/i.test(msg)) return "החיבור פג. לרענן את הדף ולהתחבר מחדש (הסימונים שמורים בטלפון).";
@@ -26,6 +26,8 @@ function heError(msg: string) {
   if (/reason required/.test(msg)) return "לכתוב בקצרה למה מורידים.";
   if (/event closed/.test(msg)) return "האירוע כבר נשלח (או בשליחה): אי אפשר לשנות את הצוות.";
   if (/window closed/.test(msg)) return "עברו יותר משבועיים מהאירוע: ההזנה נסגרה. לפנות למשרד.";
+  if (/bad quote/.test(msg)) return "מספר פרויקט לא תקין.";
+  if (/too many pulls/.test(msg)) return "יותר מדי משיכות בשעה האחרונה. לנסות שוב מאוחר יותר.";
   if (/event not found/.test(msg)) return "האירוע לא נמצא (אולי נמחק מהיומן). לרענן את הדף.";
   if (/same worker/.test(msg)) return "זה אותו עובד/ת.";
   if (/row not in crew/.test(msg)) return "אפשר להחליף רק מישהו מהצוות.";
@@ -191,6 +193,19 @@ async function openRetroAction_(srcEventId: string): Promise<Roster> {
   if (error) throw new Error(heError(error.message));
   return data as Roster;
 }
+/** 🕓 SQL 026: ask the Academy for one project now (it answers within a minute or two). */
+async function retroPullAction_(quote: string): Promise<string> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("retro_pull", { p_quote: quote });
+  if (error) throw new Error(heError(error.message));
+  return data as string;
+}
+async function retroPullStatusAction_(id: string): Promise<RetroPull> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("retro_pull_status", { p_id: id });
+  if (error) throw new Error(heError(error.message));
+  return data as RetroPull;
+}
 async function dayShiftsAction_(rosterId: string, workerIds: string[]): Promise<DayShift[]> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("roster_day_shifts", { p_roster: rosterId, p_workers: workerIds });
@@ -238,6 +253,8 @@ export async function saveRosterAction(...a: Parameters<typeof saveRosterAction_
 export async function submitRosterAction(...a: Parameters<typeof submitRosterAction_>) { return guard(() => submitRosterAction_(...a)); }
 export async function listRetroAction(...a: Parameters<typeof listRetroAction_>) { return guard(() => listRetroAction_(...a)); }
 export async function openRetroAction(...a: Parameters<typeof openRetroAction_>) { return guard(() => openRetroAction_(...a)); }
+export async function retroPullAction(...a: Parameters<typeof retroPullAction_>) { return guard(() => retroPullAction_(...a)); }
+export async function retroPullStatusAction(...a: Parameters<typeof retroPullStatusAction_>) { return guard(() => retroPullStatusAction_(...a)); }
 export async function dayShiftsAction(...a: Parameters<typeof dayShiftsAction_>) { return guard(() => dayShiftsAction_(...a)); }
 export async function workerHistoryAction(...a: Parameters<typeof workerHistoryAction_>) { return guard(() => workerHistoryAction_(...a)); }
 export async function crewAddAction(...a: Parameters<typeof crewAddAction_>) { return guard(() => crewAddAction_(...a)); }

@@ -71,6 +71,7 @@ export type RosterRowInput = {
 /** 🕓 11.12 retro entry: the worker already has a shift that day → don't create another / create it, it's a different one. */
 export type DupChoice = "skip" | "add";
 export type DayShift = { worker_id: string; event_name: string | null; start: string; end: string; status: string };
+export type RetroPull = { status: "pending" | "done" | "failed"; events: number };
 export type RetroEvent = {
   src_event_id: string; quote: string | null; event_name: string; event_date: string; location: string | null;
   days_left: number; crew: number; unmatched: number; with_shift: number;
