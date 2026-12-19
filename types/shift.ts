@@ -19,4 +19,7 @@ export type Shift = {
   updated_at: string;
 
   worker: { full_name: string; email: string; employee_number: string } | null;
+
+  /** 🧭 19.12 (Tamuz): where the shift came from — sent from "📋 הזנה מאירוע" (who, when) or entered by hand. Admin page only. */
+  source?: { kind: "roster" | "manual"; by: string | null; at: string | null };
 };

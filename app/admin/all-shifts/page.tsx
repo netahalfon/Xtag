@@ -38,11 +38,25 @@ export default async function AdminAllShiftsPage() {
     console.error("❌ Error fetching shifts:", shiftsErr.message);
   }
 
-  const shiftsWithWorker: Shift[] = (shifts ?? []).map((s: any) => ({
-    ...s,
-    worker_full_name: s.worker?.full_name ?? "",
-    worker_email: s.worker?.email ?? "",
-  }));
+  // 🧭 19.12 (Tamuz): where each shift came from. "📋 מהצוות באקדמיה" is written only by "📋 הזנה מאירוע" (and retro entry);
+  // the event it was sent from gives who sent it and when. Anything else was entered by hand (its team-manager field + created_at).
+  const { data: sent } = await supabase.rpc("admin_shift_sources", { p_from: null });
+  const sentBy = new Map<string, { by: string | null; at: string | null }>();
+  for (const e of (Array.isArray(sent) ? sent : []) as { d: string; n: string; by: string | null; at: string | null }[])
+    sentBy.set(`${e.d}|${e.n}`, { by: e.by, at: e.at });
+
+  const shiftsWithWorker: Shift[] = (shifts ?? []).map((s: any) => {
+    const fromRoster = typeof s.notes === "string" && s.notes.includes("📋 מהצוות באקדמיה");
+    const hit = fromRoster ? sentBy.get(`${s.shift_date}|${s.event_name}`) : undefined;
+    return {
+      ...s,
+      worker_full_name: s.worker?.full_name ?? "",
+      worker_email: s.worker?.email ?? "",
+      source: fromRoster
+        ? { kind: "roster" as const, by: hit?.by ?? null, at: hit?.at ?? null }
+        : { kind: "manual" as const, by: s.manager || null, at: s.created_at ?? null },
+    };
+  });
 
   return <AllShifts shifts={shiftsWithWorker} />;
 }

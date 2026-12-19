@@ -142,3 +142,29 @@ export async function deleteShift(shiftId: string) {
 
   return { ok: true as const, error: "" };
 }
+
+// ✅ 19.12 (Tamuz): approve several waiting shifts at once (admin only). Only "ממתין" shifts change; each worker gets the
+// same "approved" mail as a single approval. Returns, never throws.
+export async function approveShifts(ids: string[]) {
+  const list = Array.from(new Set((ids || []).filter((x) => typeof x === "string" && x))).slice(0, 500);
+  if (!list.length) return { ok: false as const, error: "לא סומנו משמרות.", approved: [] as string[] };
+  let supabase;
+  try { supabase = await assertAdmin(); } catch { return { ok: false as const, error: "רק מנהל/ת מערכת יכול/ה לאשר.", approved: [] as string[] }; }
+
+  const { data, error } = await supabase
+    .from("shifts")
+    .update({ status: "approved", updated_at: new Date().toISOString() })
+    .in("id", list)
+    .eq("status", "pending")
+    .select("id, shift_date, worker:users!shifts_worker_id_fkey(email)");
+  if (error) return { ok: false as const, error: "לא נשמר: " + error.message, approved: [] as string[] };
+
+  const rows = (data ?? []) as any[];
+  for (const r of rows) {
+    try {
+      const email = r?.worker?.email as string | undefined;
+      if (email) { const { subject, text } = shiftApproved(r.shift_date); await sendEmail(email, subject, text); }
+    } catch (mailErr) { console.error("[approveShifts] notification failed:", mailErr); }
+  }
+  return { ok: true as const, error: "", approved: rows.map((r) => r.id as string) };
+}

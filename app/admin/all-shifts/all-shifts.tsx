@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Search, Trash2 } from "lucide-react";
 import type { Shift } from "@/types/shift";
-import { updateShift, deleteShift } from "./actions";
+import { updateShift, deleteShift, approveShifts } from "./actions";
 import { ShiftDetailPanel } from "./shift-detail-panel";
 
 import dynamic from "next/dynamic";
@@ -67,6 +67,21 @@ interface AllShiftsProps {
   shifts: Shift[];
 }
 
+// 🧭 19.12 (Tamuz): where the shift came from
+const formatILStamp = (value: string | null) => {
+  if (!value) return "";
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(d);
+};
+const sourceLabel = (s: Shift) => {
+  const src = s.source;
+  if (!src) return { head: "—", sub: "" };
+  const when = formatILStamp(src.at);
+  if (src.kind === "roster") return { head: "📋 הזנה מאירוע", sub: [src.by, when].filter(Boolean).join(" · ") };
+  return { head: "✍️ ידני", sub: [src.by ? "מנהל/ת: " + src.by : "", when].filter(Boolean).join(" · ") };
+};
+
 const formatILDate = (value: string | Date) => {
   const d = typeof value === "string" ? new Date(value) : value;
 
@@ -86,6 +101,10 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
   const [shiftToDelete, setShiftToDelete] = useState<string | null>(null);
   const [selectedShift, setSelectedShift] = useState<Shift | null>(null);
   const [detailPanelOpen, setDetailPanelOpen] = useState(false);
+  // ✅ 19.12 (Tamuz): approve several waiting shifts at once
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [approving, setApproving] = useState(false);
 
   const filteredShifts = shifts.filter((shift) => {
     const workerName = shift.worker?.full_name || "";
@@ -98,7 +117,30 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
     return matchesSearch && matchesStatus;
   });
 
-  console.log("🔍 Filtered Shifts:", filteredShifts);
+  const visiblePending = filteredShifts.filter((s) => s.status === "pending");
+  const pickedRows = shifts.filter((s) => picked.has(s.id) && s.status === "pending");
+  const pickedTotal = pickedRows.reduce((a, s) => a + (Number(s.shift_pay_total) || 0), 0);
+  const allVisiblePicked = visiblePending.length > 0 && visiblePending.every((s) => picked.has(s.id));
+  const togglePick = (id: string) =>
+    setPicked((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggleAllVisible = () =>
+    setPicked((prev) => {
+      const n = new Set(prev);
+      if (allVisiblePicked) visiblePending.forEach((s) => n.delete(s.id)); else visiblePending.forEach((s) => n.add(s.id));
+      return n;
+    });
+  const handleApprovePicked = async () => {
+    setApproving(true);
+    const res = await approveShifts(pickedRows.map((s) => s.id));
+    setApproving(false);
+    setApproveOpen(false);
+    if (!res.ok) { window.alert(res.error); return; }
+    const done = new Set(res.approved);
+    setShifts((prev) => prev.map((s) => (done.has(s.id) ? { ...s, status: "approved" as const } : s)));
+    setPicked(new Set());
+    const missed = pickedRows.length - done.size;
+    if (missed > 0) window.alert(`אושרו ${done.size}. ${missed} כבר לא היו בהמתנה (מישהו שינה אותן בינתיים), ולא נגעתי בהן.`);
+  };
   const handleRowClick = (shift: Shift) => {
     setSelectedShift(shift);
     setDetailPanelOpen(true);
@@ -173,6 +215,23 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
           </Select>
         </div>
 
+        {/* ✅ 19.12: approve the marked shifts in one go */}
+        {pickedRows.length > 0 && (
+          <div className="sticky top-16 z-40 mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-emerald-300 bg-emerald-50 p-3">
+            <span className="font-semibold">סומנו {pickedRows.length} משמרות · ₪{pickedTotal.toFixed(2)}</span>
+            <Button className="bg-emerald-600 hover:bg-emerald-700" onClick={() => setApproveOpen(true)}>
+              ✓ לאשר {pickedRows.length} משמרות
+            </Button>
+            <Button variant="outline" onClick={() => setPicked(new Set())}>ניקוי סימון</Button>
+          </div>
+        )}
+        {visiblePending.length > 0 && (
+          <label className="mb-3 flex w-fit cursor-pointer items-center gap-2 text-sm text-muted-foreground md:hidden">
+            <input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={allVisiblePicked} onChange={toggleAllVisible} />
+            לסמן את כל הממתינות שברשימה ({visiblePending.length})
+          </label>
+        )}
+
         {/* 📱 07.12 (Tamuz): on a phone the 15-column table ran off the screen → cards instead (tap = details) */}
         <div className="space-y-2 md:hidden">
           {filteredShifts.length === 0 ? (
@@ -187,9 +246,20 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
                 className="rounded-lg border bg-white p-3 active:bg-muted/50"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                  {shift.status === "pending" && (
+                    <input
+                      type="checkbox"
+                      aria-label="לסמן לאישור"
+                      className="mt-1 h-5 w-5 shrink-0 accent-emerald-600"
+                      checked={picked.has(shift.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={() => togglePick(shift.id)}
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
                     <div className="font-semibold truncate">{shift.worker?.full_name || "לא ידוע"}</div>
                     <div className="text-sm text-muted-foreground truncate">{shift.event_name}</div>
+                    <div className="text-xs text-muted-foreground truncate">{sourceLabel(shift).head} {sourceLabel(shift).sub}</div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${statusStyles[shift.status]}`}>
@@ -223,6 +293,17 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
           <table className="table-fixed w-full caption-bottom text-sm">
             <TableHeader>
               <TableRow className="bg-muted">
+                <TableHead className="sticky top-20 z-30 bg-muted text-right w-10 shadow-sm">
+                  <input
+                    type="checkbox"
+                    aria-label="לסמן את כל הממתינות שברשימה"
+                    title="לסמן את כל הממתינות שברשימה"
+                    className="h-4 w-4 accent-emerald-600"
+                    disabled={visiblePending.length === 0}
+                    checked={allVisiblePicked}
+                    onChange={toggleAllVisible}
+                  />
+                </TableHead>
                 <TableHead className="sticky top-20 z-30 bg-muted text-right text-foreground font-semibold w-[140px] shadow-sm">
                   תאריך
                 </TableHead>
@@ -265,6 +346,9 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
                 <TableHead className="sticky top-20 z-30 bg-muted text-right text-foreground font-semibold w-40 shadow-sm">
                   הערות
                 </TableHead>
+                <TableHead className="sticky top-20 z-30 bg-muted text-right text-foreground font-semibold w-40 shadow-sm">
+                  מקור
+                </TableHead>
                 <TableHead className="sticky top-20 z-30 bg-muted text-right text-foreground font-semibold w-12.5 shadow-sm">
                   <span className="sr-only">פעולות</span>
                 </TableHead>
@@ -274,7 +358,7 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
               {filteredShifts.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={15}
+                    colSpan={17}
                     className="text-center text-muted-foreground py-8"
                   >
                     לא נמצאו משמרות
@@ -291,6 +375,17 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
                       className="hover:bg-muted/50 cursor-pointer"
                       onClick={() => handleRowClick(shift)}
                     >
+                      <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                        {shift.status === "pending" ? (
+                          <input
+                            type="checkbox"
+                            aria-label="לסמן לאישור"
+                            className="h-4 w-4 accent-emerald-600"
+                            checked={picked.has(shift.id)}
+                            onChange={() => togglePick(shift.id)}
+                          />
+                        ) : null}
+                      </TableCell>
                       <TableCell className="text-right text-foreground whitespace-nowrap">
                         {formatILDate(shift.shift_date)}
                       </TableCell>
@@ -349,6 +444,10 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
                           <span className="text-muted-foreground">—</span>
                         )}
                       </TableCell>
+                      <TableCell className="text-right text-xs">
+                        <div className="font-medium text-foreground">{sourceLabel(shift).head}</div>
+                        {sourceLabel(shift).sub ? <div className="truncate text-muted-foreground">{sourceLabel(shift).sub}</div> : null}
+                      </TableCell>
                       <TableCell className="text-right">
                         <button
                           type="button"
@@ -375,6 +474,36 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
         onOpenChange={setDetailPanelOpen}
         onSave={handleShiftSave}
       />
+
+      {/* ✅ 19.12: confirm approving the marked shifts */}
+      <AlertDialog open={approveOpen} onOpenChange={(o) => !approving && setApproveOpen(o)}>
+        <AlertDialogContent dir="rtl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>לאשר {pickedRows.length} משמרות?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {`סה"כ ₪${pickedTotal.toFixed(2)}. כל עובד/ת יקבל/תקבל מייל שהמשמרת אושרה, והמשמרות ייכנסו לדוח השכר.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="max-h-60 overflow-auto rounded border text-sm">
+            {pickedRows.map((s) => (
+              <div key={s.id} className="flex justify-between gap-2 border-b px-2 py-1 last:border-b-0">
+                <span className="truncate">{formatILDate(s.shift_date)} · {s.worker?.full_name || "לא ידוע"}</span>
+                <span className="shrink-0">₪{Number(s.shift_pay_total).toFixed(2)}</span>
+              </div>
+            ))}
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={approving}>לא</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={approving}
+              onClick={(e) => { e.preventDefault(); handleApprovePicked(); }}
+              className="bg-emerald-600 hover:bg-emerald-700"
+            >
+              {approving ? "מאשר…" : "כן, לאשר"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Delete Confirmation Dialog */}
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
