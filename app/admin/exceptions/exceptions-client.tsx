@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
   adminExceptionsAction, adminFeedbackAction, adminSettingsAction, adminSettingSetAction, type ExceptionRow,
+  adminManualMatchesAction, rosterManualMarkAction, type ManualMatch, type ManualClosed,
 } from "@/lib/ops/actions";
 
 const ymd = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
@@ -32,10 +33,18 @@ export default function ExceptionsClient() {
   const [settings, setSettings] = useState<Record<string, number>>({});
   const [saved, setSaved] = useState("");
   const [fb, setFb] = useState<Awaited<ReturnType<typeof adminFeedbackAction>> | null>(null);
+  const [mm, setMm] = useState<{ open: ManualMatch[]; closed: ManualClosed[] } | null>(null);
+  const [busy, setBusy] = useState("");
 
   const load = async () => {
     setErr(""); setRows(null);
     try { setRows(await adminExceptionsAction(from, to)); } catch (e: any) { setErr(e.message); setRows([]); }
+    adminManualMatchesAction().then(setMm).catch(() => setMm({ open: [], closed: [] }));
+  };
+  // 🔎 19.12: "already entered by hand" — the office decides, nothing closes by itself
+  const mark = async (id: string, action: "close" | "keep" | "undo") => {
+    setBusy(id + action); setErr("");
+    try { await rosterManualMarkAction(id, action); await load(); } catch (e: any) { setErr(e.message); } finally { setBusy(""); }
   };
   useEffect(() => {
     load();
@@ -64,6 +73,47 @@ export default function ExceptionsClient() {
         <Button onClick={load} className="bg-orange-500 hover:bg-orange-600">רענון</Button>
       </div>
       {err ? <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{err}</div> : null}
+      {mm && (mm.open.length > 0 || mm.closed.length > 0) ? (
+        <Card id="manual" className="p-4 border border-amber-300 bg-amber-50 space-y-2">
+          <div className="font-semibold">🔎 אירועים שנראה שכבר הוזנו ידנית</div>
+          <p className="text-xs text-gray-600">
+            האירוע לא נשלח מ&quot;הזנה מאירוע&quot;, אבל לרוב הצוות שלו כבר יש משמרת באותו יום (בשם אחר). לבדוק, ואם זה אותו אירוע לסגור.
+            שום דבר לא נסגר לבד.
+          </p>
+          {mm.open.length === 0 ? <div className="text-sm text-gray-600">אין הצעות פתוחות.</div> : (
+            <ul className="space-y-2">
+              {mm.open.map((m) => (
+                <li key={m.id} className="rounded-md border border-amber-200 bg-white p-2 text-sm">
+                  <div><b>{m.event_name}</b> · {fmt(m.event_date)}{m.location ? ` · ${m.location}` : ""}</div>
+                  <div className="text-gray-700">
+                    {m.matched} מתוך {m.crew} עובדים כבר עם משמרת באותו יום{m.names ? <> · הוזן בשם: «{m.names}»</> : null}
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    <Button size="sm" disabled={!!busy} onClick={() => mark(m.id, "close")} className="bg-orange-500 hover:bg-orange-600">
+                      {busy === m.id + "close" ? "סוגר…" : "הוזן, לסגור"}
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={!!busy} onClick={() => mark(m.id, "keep")}>לא אותו אירוע, להשאיר</Button>
+                    <Link href="/admin/all-shifts" className="self-center text-orange-700 underline">לבדוק במשמרות</Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {mm.closed.length > 0 ? (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-gray-600">נסגרו לאחרונה ({mm.closed.length})</summary>
+              <ul className="mt-1 space-y-1">
+                {mm.closed.map((c) => (
+                  <li key={c.id}>
+                    {c.event_name} · {fmt(c.event_date)} · נסגר ע״י {c.by ?? "?"}
+                    <button type="button" disabled={!!busy} onClick={() => mark(c.id, "undo")} className="ms-2 text-orange-700 underline">ביטול</button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </Card>
+      ) : null}
       {rows === null ? <Card className="p-6 text-center text-gray-600">טוען…</Card>
         : groups.length === 0 ? <Card className="p-6 text-center text-gray-600">אין חריגים בתקופה הזו 🎉</Card>
         : groups.map(([title, list]) => (
@@ -75,6 +125,7 @@ export default function ExceptionsClient() {
                   {r.detail}
                   {r.kind === "parking" ? <Link href="/admin/expenses" className="ms-2 text-orange-700 underline">לטיפול</Link> : null}
                   {r.kind === "roster_open" ? <Link href="/manager/event-entry" className="ms-2 text-orange-700 underline">לפתוח</Link> : null}
+                  {r.kind === "roster_manual" ? <a href="#manual" className="ms-2 text-orange-700 underline">לבדוק ולסגור</a> : null}
                   {r.kind === "pending" ? <Link href="/admin/all-shifts" className="ms-2 text-orange-700 underline">למשמרות</Link> : null}
                   {r.worker_id && (r.kind === "mgr_unrated" || r.kind === "promo") ? <Link href="/admin/all-workers" className="ms-2 text-orange-700 underline">לכרטיס העובד</Link> : null}
                 </li>

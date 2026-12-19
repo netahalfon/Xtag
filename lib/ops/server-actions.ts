@@ -27,6 +27,8 @@ function he(msg: string) {
     [/already claimed/, "כבר הוגשה בקשת חנייה לאירוע הזה."],
     [/already answered/, "כבר ענית על האירוע הזה. תודה!"],
     [/review required/, "בדירוג של 1, 2 או 5 כוכבים צריך משפט."],
+    [/already submitted/, "האירוע כבר נשלח למשכורות, אין מה לסגור."],
+    [/bad action/, "פעולה לא מוכרת."],
     [/forbidden/, "אין הרשאה."],
   ];
   for (const [re, t] of map) if (re.test(msg)) return t;
@@ -126,6 +128,15 @@ export type ExceptionRow = { kind: string; sev: number; title: string; detail: s
 async function adminExceptionsAction_(from: string, to: string) {
   return rpc<ExceptionRow[]>("admin_exceptions", { p_from: from, p_to: to });
 }
+// 🔎 19.12 (Tamuz): events never sent from "הזנה מאירוע" whose crew was entered by hand (SQL 027)
+export type ManualMatch = { id: string; event_name: string; event_date: string; location: string | null; crew: number; matched: number; names: string | null };
+export type ManualClosed = { id: string; event_name: string; event_date: string; by: string | null; at: string };
+async function adminManualMatchesAction_() {
+  return rpc<{ open: ManualMatch[]; closed: ManualClosed[] }>("admin_manual_matches");
+}
+async function rosterManualMarkAction_(rosterId: string, action: "close" | "keep" | "undo") {
+  return rpc("roster_manual_mark", { p_roster: rosterId, p_action: action });
+}
 async function adminSettingsAction_() {
   return rpc<Record<string, number>>("admin_settings");
 }
@@ -164,6 +175,8 @@ export async function adminExpensesAction(...a: Parameters<typeof adminExpensesA
 export async function adminExpenseDecideAction(...a: Parameters<typeof adminExpenseDecideAction_>) { return guard(() => adminExpenseDecideAction_(...a)); }
 export async function receiptUrlAction(...a: Parameters<typeof receiptUrlAction_>) { return guard(() => receiptUrlAction_(...a)); }
 export async function adminExceptionsAction(...a: Parameters<typeof adminExceptionsAction_>) { return guard(() => adminExceptionsAction_(...a)); }
+export async function adminManualMatchesAction(...a: Parameters<typeof adminManualMatchesAction_>) { return guard(() => adminManualMatchesAction_(...a)); }
+export async function rosterManualMarkAction(...a: Parameters<typeof rosterManualMarkAction_>) { return guard(() => rosterManualMarkAction_(...a)); }
 export async function adminSettingsAction(...a: Parameters<typeof adminSettingsAction_>) { return guard(() => adminSettingsAction_(...a)); }
 export async function adminSettingSetAction(...a: Parameters<typeof adminSettingSetAction_>) { return guard(() => adminSettingSetAction_(...a)); }
 export async function adminFeedbackAction(...a: Parameters<typeof adminFeedbackAction_>) { return guard(() => adminFeedbackAction_(...a)); }

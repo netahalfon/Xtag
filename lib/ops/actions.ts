@@ -1,7 +1,7 @@
 // 07.12: the client-facing actions. Each server action returns its error (production hides thrown messages);
 // here it becomes a normal thrown Error again, so every caller keeps its try/catch and sees the Hebrew text.
 import * as S from "./server-actions";
-export type { ParkingEvent, ExpenseClaim, ExceptionRow } from "./server-actions";
+export type { ParkingEvent, ExpenseClaim, ExceptionRow, ManualMatch, ManualClosed } from "./server-actions";
 
 type ActErr = { __error: string };
 async function unwrap<T>(p: Promise<T | ActErr>): Promise<T> {
@@ -24,6 +24,8 @@ export const adminExpensesAction = (...a: Parameters<typeof S.adminExpensesActio
 export const adminExpenseDecideAction = (...a: Parameters<typeof S.adminExpenseDecideAction>) => unwrap(S.adminExpenseDecideAction(...a));
 export const receiptUrlAction = (...a: Parameters<typeof S.receiptUrlAction>) => unwrap(S.receiptUrlAction(...a));
 export const adminExceptionsAction = (...a: Parameters<typeof S.adminExceptionsAction>) => unwrap(S.adminExceptionsAction(...a));
+export const adminManualMatchesAction = (...a: Parameters<typeof S.adminManualMatchesAction>) => unwrap(S.adminManualMatchesAction(...a));
+export const rosterManualMarkAction = (...a: Parameters<typeof S.rosterManualMarkAction>) => unwrap(S.rosterManualMarkAction(...a));
 export const adminSettingsAction = (...a: Parameters<typeof S.adminSettingsAction>) => unwrap(S.adminSettingsAction(...a));
 export const adminSettingSetAction = (...a: Parameters<typeof S.adminSettingSetAction>) => unwrap(S.adminSettingSetAction(...a));
 export const adminFeedbackAction = (...a: Parameters<typeof S.adminFeedbackAction>) => unwrap(S.adminFeedbackAction(...a));
