@@ -304,7 +304,7 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
                     onChange={toggleAllVisible}
                   />
                 </TableHead>
-                <TableHead className="sticky top-20 z-30 bg-muted text-right text-foreground font-semibold w-[140px] shadow-sm">
+                <TableHead className="sticky top-20 z-30 bg-muted text-right text-foreground font-semibold w-24 shadow-sm">
                   תאריך
                 </TableHead>
                 <TableHead className="sticky top-20 z-30 bg-muted text-right text-foreground font-semibold w-[200px] shadow-sm">
@@ -343,11 +343,8 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
                 <TableHead className="sticky top-20 z-30 bg-muted text-right text-foreground font-semibold w-18.75 shadow-sm">
                   סטטוס
                 </TableHead>
-                <TableHead className="sticky top-20 z-30 bg-muted text-right text-foreground font-semibold w-40 shadow-sm">
-                  הערות
-                </TableHead>
-                <TableHead className="sticky top-20 z-30 bg-muted text-right text-foreground font-semibold w-40 shadow-sm">
-                  מקור
+                <TableHead className="sticky top-20 z-30 bg-muted text-right text-foreground font-semibold w-44 shadow-sm">
+                  הערות · מקור
                 </TableHead>
                 <TableHead className="sticky top-20 z-30 bg-muted text-right text-foreground font-semibold w-12.5 shadow-sm">
                   <span className="sr-only">פעולות</span>
@@ -358,7 +355,7 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
               {filteredShifts.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={17}
+                    colSpan={16}
                     className="text-center text-muted-foreground py-8"
                   >
                     לא נמצאו משמרות
@@ -438,15 +435,13 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
                         </span>
                       </TableCell>
                       <TableCell className="text-right text-foreground">
-                        {shift.notes?.trim() ? (
+                        {shift.notes?.trim() && shift.notes.trim() !== "📋 מהצוות באקדמיה" ? (
                           <TruncatedTooltip text={shift.notes} />
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right text-xs">
-                        <div className="font-medium text-foreground">{sourceLabel(shift).head}</div>
-                        {sourceLabel(shift).sub ? <div className="truncate text-muted-foreground">{sourceLabel(shift).sub}</div> : null}
+                        ) : null}
+                        {/* 🧭 19.12: where it came from (who, when) */}
+                        <div className="truncate text-xs text-muted-foreground" title={`${sourceLabel(shift).head} ${sourceLabel(shift).sub}`}>
+                          {sourceLabel(shift).head}{sourceLabel(shift).sub ? " · " + sourceLabel(shift).sub : ""}
+                        </div>
                       </TableCell>
                       <TableCell className="text-right">
                         <button
