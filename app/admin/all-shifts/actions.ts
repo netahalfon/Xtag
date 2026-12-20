@@ -154,29 +154,40 @@ export async function approveShifts(ids: string[]) {
 
   // 💰 20.12: a shift with no rate and no bonus, or a total of ₪0, is never approved in bulk (it would be paid ₪0).
   // It stays waiting and is listed back, to fix and approve on its own.
-  const { data: waiting, error: readErr } = await supabase
-    .from("shifts")
-    .select("id, shift_date, hourly_rate, wage_bonus, shift_pay_total, worker:users!shifts_worker_id_fkey(full_name)")
-    .in("id", list)
-    .eq("status", "pending");
-  if (readErr) return { ok: false as const, error: "לא נשמר: " + readErr.message, approved: [] as string[], skipped: [] as Skipped[] };
+  // 20.12: ids go in the URL, so read and write in chunks of 100
+  const chunks = (a: string[]) => Array.from({ length: Math.ceil(a.length / 100) }, (_, i) => a.slice(i * 100, i * 100 + 100));
+  const waiting: any[] = [];
+  for (const part of chunks(list)) {
+    const { data: got, error: readErr } = await supabase
+      .from("shifts")
+      .select("id, shift_date, hourly_rate, wage_bonus, shift_pay_total, worker:users!shifts_worker_id_fkey(full_name)")
+      .in("id", part)
+      .eq("status", "pending");
+    if (readErr) return { ok: false as const, error: "לא נשמר: " + readErr.message, approved: [] as string[], skipped: [] as Skipped[] };
+    waiting.push(...(got ?? []));
+  }
   const noPay = (r: any) =>
     !(Number(r.shift_pay_total) > 0) || (!(Number(r.hourly_rate) > 0) && !(Number(r.wage_bonus) > 0));
-  const skipped: Skipped[] = ((waiting ?? []) as any[]).filter(noPay)
+  const skipped: Skipped[] = waiting.filter(noPay)
     .map((r) => ({ id: r.id as string, date: r.shift_date as string, name: (r?.worker?.full_name as string) || "" }));
-  const okIds = ((waiting ?? []) as any[]).filter((r) => !noPay(r)).map((r) => r.id as string);
+  const okIds = waiting.filter((r) => !noPay(r)).map((r) => r.id as string);
   if (!okIds.length) return { ok: true as const, error: "", approved: [] as string[], skipped };
 
-  const { data, error } = await supabase
-    .from("shifts")
-    .update({ status: "approved", updated_at: new Date().toISOString() })
-    .in("id", okIds)
-    .eq("status", "pending")
-    .gt("shift_pay_total", 0)
-    .select("id, shift_date, worker:users!shifts_worker_id_fkey(email)");
-  if (error) return { ok: false as const, error: "לא נשמר: " + error.message, approved: [] as string[], skipped };
-
-  const rows = (data ?? []) as any[];
+  const rows: any[] = [];
+  for (const part of chunks(okIds)) {
+    const { data, error } = await supabase
+      .from("shifts")
+      .update({ status: "approved", updated_at: new Date().toISOString() })
+      .in("id", part)
+      .eq("status", "pending")
+      .gt("shift_pay_total", 0)
+      .select("id, shift_date, worker:users!shifts_worker_id_fkey(email)");
+    if (error) {
+      if (!rows.length) return { ok: false as const, error: "לא נשמר: " + error.message, approved: [] as string[], skipped };
+      break; // part went through: report what was approved; the rest stays waiting
+    }
+    rows.push(...(data ?? []));
+  }
   for (const r of rows) {
     try {
       const email = r?.worker?.email as string | undefined;

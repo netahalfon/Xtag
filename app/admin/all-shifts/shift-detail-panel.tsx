@@ -107,34 +107,35 @@ export function ShiftDetailPanel({
     }
   };
 
+  // 20.12: an office entry is a month's total (hours × rate, no daily overtime, times are 00:00), like SQL 014;
+  // every total is rounded to agorot like the server, so the payroll file has no float noise
+  const r2 = (x: number) => Math.round((Number(x) || 0) * 100) / 100;
+  const payFor = (s: Shift, hours: number) =>
+    s.role === "office"
+      ? r2(hours * (Number(s.hourly_rate) || 0) + (Number(s.wage_bonus) || 0) + (Number(s.travel_amount) || 0))
+      : r2(calculateShiftPayTotal(hours, Number(s.hourly_rate) || 0, Number(s.wage_bonus) || 0, Number(s.travel_amount) || 0));
+
   const handleFieldChange = (field: keyof Shift, value: string | number) => {
     if (!editedShift) return;
 
     const updatedShift = { ...editedShift, [field]: value };
 
-    if (field === "start_time" || field === "end_time") {
+    if ((field === "start_time" || field === "end_time") && updatedShift.role === "office") {
+      // the month's hours stay as entered; the times of an office entry mean nothing
+    } else if (field === "start_time" || field === "end_time") {
       const totalHours = calculateTotalHours(
         updatedShift.start_time,
         updatedShift.end_time,
       );
       updatedShift.total_hours = totalHours;
-      updatedShift.shift_pay_total = calculateShiftPayTotal(
-        totalHours,
-        updatedShift.hourly_rate,
-        updatedShift.wage_bonus,
-        updatedShift.travel_amount,
-      );
+      updatedShift.shift_pay_total = payFor(updatedShift, totalHours);
     } else if (
       field === "hourly_rate" ||
       field === "wage_bonus" ||
-      field === "travel_amount"
+      field === "travel_amount" ||
+      field === "total_hours"
     ) {
-      updatedShift.shift_pay_total = calculateShiftPayTotal(
-        updatedShift.total_hours,
-        updatedShift.hourly_rate,
-        updatedShift.wage_bonus,
-        updatedShift.travel_amount,
-      );
+      updatedShift.shift_pay_total = payFor(updatedShift, Number(updatedShift.total_hours) || 0);
     }
 
     setEditedShift(updatedShift);

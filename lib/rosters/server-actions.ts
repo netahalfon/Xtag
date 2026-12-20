@@ -25,6 +25,7 @@ function heError(msg: string) {
   if (/not yourself/.test(msg)) return "אי אפשר להחליף או להוריד את עצמך. לפנות למשרד.";
   if (/reason required/.test(msg)) return "לכתוב בקצרה למה מורידים.";
   if (/event closed/.test(msg)) return "האירוע כבר נשלח (או בשליחה): אי אפשר לשנות את הצוות.";
+  if (/manual closed/.test(msg)) return "המשרד סימן שהצוות של האירוע הזה כבר הוזן ידנית. אם זו טעות, לפנות למשרד.";
   if (/window closed/.test(msg)) return "עברו יותר משבועיים מהאירוע: ההזנה נסגרה. לפנות למשרד.";
   if (/bad quote/.test(msg)) return "מספר פרויקט לא תקין.";
   if (/too many pulls/.test(msg)) return "יותר מדי משיכות בשעה האחרונה. לנסות שוב מאוחר יותר.";

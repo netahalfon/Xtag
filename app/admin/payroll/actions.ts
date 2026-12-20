@@ -84,12 +84,6 @@ export async function getPayrollLock({ year, month }: { year: number; month: num
   if (error) return null;
   return (data ?? null) as PayrollLock;
 }
-export async function lockPayrollMonth({ year, month }: { year: number; month: number }): Promise<{ lock: PayrollLock; error?: string }> {
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("payroll_lock", { p_month: monthStart(year, month) });
-  if (error) return { lock: null, error: "לא הצלחתי לסגור את החודש: " + error.message };
-  return { lock: (data ?? null) as PayrollLock };
-}
 
 // 🔒 20.12 (031): lock the month (if it ended) and build the file in ONE database call, so a shift approved at
 // the same moment is either in this file or goes to next month. Never "paid" without being in a file.
