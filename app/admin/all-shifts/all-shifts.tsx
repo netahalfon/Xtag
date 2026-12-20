@@ -138,8 +138,18 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
     const done = new Set(res.approved);
     setShifts((prev) => prev.map((s) => (done.has(s.id) ? { ...s, status: "approved" as const } : s)));
     setPicked(new Set());
-    const missed = pickedRows.length - done.size;
-    if (missed > 0) window.alert(`אושרו ${done.size}. ${missed} כבר לא היו בהמתנה (מישהו שינה אותן בינתיים), ולא נגעתי בהן.`);
+    const skipped = res.skipped ?? [];
+    const missed = pickedRows.length - done.size - skipped.length;
+    const lines: string[] = [];
+    if (skipped.length) {
+      const fmt = (d: string) => (d ? d.slice(8, 10) + "." + d.slice(5, 7) : "");
+      lines.push(`${skipped.length} לא אושרו כי אין בהן תעריף או סכום לתשלום (העובד/ת היה מקבל/ת ₪0):`);
+      skipped.slice(0, 15).forEach((s) => lines.push(`• ${s.name || "בלי שם"} ${fmt(s.date)}`));
+      if (skipped.length > 15) lines.push(`ועוד ${skipped.length - 15}.`);
+      lines.push("פותחים כל אחת, מתקנים תעריף או סכום, ומאשרים לבד.");
+    }
+    if (missed > 0) lines.push(`${missed} כבר לא היו בהמתנה (מישהו שינה אותן בינתיים), ולא נגעתי בהן.`);
+    if (lines.length) window.alert([`אושרו ${done.size}.`, ...lines].join("\n"));
   };
   const handleRowClick = (shift: Shift) => {
     setSelectedShift(shift);

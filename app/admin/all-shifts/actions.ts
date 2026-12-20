@@ -76,7 +76,7 @@ export async function updateShift(updated: Shift) {
       shiftId: updated.id,
       error: error.message,
     });
-    return { ok: false as const, error: /paid month locked/.test(error.message) ? "המשמרת כבר שולמה (דוח השכר של החודש הורד). אי אפשר לבטל את האישור או למחוק אותה." : "לא נשמר: " + error.message };
+    return { ok: false as const, error: /paid month locked/.test(error.message) ? "המשמרת כבר שולמה (דוח השכר של החודש הורד). אי אפשר לשנות בה שעות, תעריף או סכומים, לבטל את האישור או למחוק אותה. תיקון נכנס כמשמרת השלמה בחודש הבא." : "לא נשמר: " + error.message };
   }
 
   console.log("✅ updateShift: SUCCESS", {
@@ -124,7 +124,7 @@ export async function deleteShift(shiftId: string) {
       shiftId,
       error: error.message,
     });
-    return { ok: false as const, error: /paid month locked/.test(error.message) ? "המשמרת כבר שולמה (דוח השכר של החודש הורד). אי אפשר לבטל את האישור או למחוק אותה." : "לא נשמר: " + error.message };
+    return { ok: false as const, error: /paid month locked/.test(error.message) ? "המשמרת כבר שולמה (דוח השכר של החודש הורד). אי אפשר לשנות בה שעות, תעריף או סכומים, לבטל את האישור או למחוק אותה. תיקון נכנס כמשמרת השלמה בחודש הבא." : "לא נשמר: " + error.message };
   }
 
   console.log("✅ deleteShift: SUCCESS", { shiftId });
@@ -145,19 +145,36 @@ export async function deleteShift(shiftId: string) {
 
 // ✅ 19.12 (Tamuz): approve several waiting shifts at once (admin only). Only "ממתין" shifts change; each worker gets the
 // same "approved" mail as a single approval. Returns, never throws.
+type Skipped = { id: string; date: string; name: string };
 export async function approveShifts(ids: string[]) {
   const list = Array.from(new Set((ids || []).filter((x) => typeof x === "string" && x))).slice(0, 500);
-  if (!list.length) return { ok: false as const, error: "לא סומנו משמרות.", approved: [] as string[] };
+  if (!list.length) return { ok: false as const, error: "לא סומנו משמרות.", approved: [] as string[], skipped: [] as Skipped[] };
   let supabase;
-  try { supabase = await assertAdmin(); } catch { return { ok: false as const, error: "רק מנהל/ת מערכת יכול/ה לאשר.", approved: [] as string[] }; }
+  try { supabase = await assertAdmin(); } catch { return { ok: false as const, error: "רק מנהל/ת מערכת יכול/ה לאשר.", approved: [] as string[], skipped: [] as Skipped[] }; }
+
+  // 💰 20.12: a shift with no rate and no bonus, or a total of ₪0, is never approved in bulk (it would be paid ₪0).
+  // It stays waiting and is listed back, to fix and approve on its own.
+  const { data: waiting, error: readErr } = await supabase
+    .from("shifts")
+    .select("id, shift_date, hourly_rate, wage_bonus, shift_pay_total, worker:users!shifts_worker_id_fkey(full_name)")
+    .in("id", list)
+    .eq("status", "pending");
+  if (readErr) return { ok: false as const, error: "לא נשמר: " + readErr.message, approved: [] as string[], skipped: [] as Skipped[] };
+  const noPay = (r: any) =>
+    !(Number(r.shift_pay_total) > 0) || (!(Number(r.hourly_rate) > 0) && !(Number(r.wage_bonus) > 0));
+  const skipped: Skipped[] = ((waiting ?? []) as any[]).filter(noPay)
+    .map((r) => ({ id: r.id as string, date: r.shift_date as string, name: (r?.worker?.full_name as string) || "" }));
+  const okIds = ((waiting ?? []) as any[]).filter((r) => !noPay(r)).map((r) => r.id as string);
+  if (!okIds.length) return { ok: true as const, error: "", approved: [] as string[], skipped };
 
   const { data, error } = await supabase
     .from("shifts")
     .update({ status: "approved", updated_at: new Date().toISOString() })
-    .in("id", list)
+    .in("id", okIds)
     .eq("status", "pending")
+    .gt("shift_pay_total", 0)
     .select("id, shift_date, worker:users!shifts_worker_id_fkey(email)");
-  if (error) return { ok: false as const, error: "לא נשמר: " + error.message, approved: [] as string[] };
+  if (error) return { ok: false as const, error: "לא נשמר: " + error.message, approved: [] as string[], skipped };
 
   const rows = (data ?? []) as any[];
   for (const r of rows) {
@@ -166,5 +183,5 @@ export async function approveShifts(ids: string[]) {
       if (email) { const { subject, text } = shiftApproved(r.shift_date); await sendEmail(email, subject, text); }
     } catch (mailErr) { console.error("[approveShifts] notification failed:", mailErr); }
   }
-  return { ok: true as const, error: "", approved: rows.map((r) => r.id as string) };
+  return { ok: true as const, error: "", approved: rows.map((r) => r.id as string), skipped };
 }

@@ -75,7 +75,8 @@ export function ShiftDetailPanel({
     const [startHour, startMinute] = startTime.split(":").map(Number);
     const [endHour, endMinute] = endTime.split(":").map(Number);
     const startMinutes = startHour * 60 + startMinute;
-    const endMinutes = endHour * 60 + endMinute;
+    let endMinutes = endHour * 60 + endMinute;
+    if (endMinutes < startMinutes) endMinutes += 24 * 60; // 🌙 20.12: ends after midnight = next day, like the server
     const totalMinutes = endMinutes - startMinutes;
     return Math.round((totalMinutes / 60) * 100) / 100;
   };

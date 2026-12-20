@@ -87,6 +87,7 @@ export function PayrollReportClient({
   const [rows, setRows] = useState<PayrollRow[]>(initialRows);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null); // 20.12: the file changed while downloading
 
   const years = getYearOptions();
   // 🔒 a finished month is locked at its first download (07.12)
@@ -108,6 +109,7 @@ export function PayrollReportClient({
           month: selectedMonth,
         });
         setRows(data);
+        setNotice(null);
         const { getPayrollLock } = await import("./actions");
         setLock(await getPayrollLock({ year: selectedYear, month: selectedMonth }));
       } catch (err) {
@@ -140,11 +142,34 @@ export function PayrollReportClient({
       if (!window.confirm(`הורדת הדוח סוגרת את ${HEBREW_MONTHS[selectedMonth - 1]} ${selectedYear} לתשלום.
 משמרת שתאושר מעכשיו לחודש הזה תיכנס לדוח של החודש שבו אושרה (לא תלך לאיבוד), ומשמרת ששולמה כבר לא תוכל לחזור ל"ממתין".
 להמשיך?`)) return;
-      const { lockPayrollMonth } = await import("./actions");
-      const r = await lockPayrollMonth({ year: selectedYear, month: selectedMonth });
-      if (r.error) { setError(r.error); return; }
-      setLock(r.lock);
     }
+    // 🔒 20.12: lock + build the file in one call, and write the file from what the database returned now
+    const { lockAndGetPayroll } = await import("./actions");
+    const r = await lockAndGetPayroll({ year: selectedYear, month: selectedMonth });
+    if (r.error) { setError(r.error); return; }
+    setLock(r.lock);
+    const fresh = r.rows;
+    const sum = (list: PayrollRow[]) =>
+      Math.round(list.reduce((a, x) => a + x.totalSum, 0) * 100) / 100 + "|" + list.reduce((a, x) => a + x.totalShifts, 0);
+    const changed = sum(fresh) !== sum(rows);
+    setRows(fresh);
+    if (changed) {
+      setNotice("הדוח התעדכן בזמן ההורדה (נוספה או השתנתה משמרת). הקובץ שירד הוא המעודכן, ואלה גם המספרים שעל המסך עכשיו.");
+    } else {
+      setNotice(null);
+    }
+    const rows_ = fresh;
+    const totals_ = fresh.reduce(
+      (acc, row) => ({
+        amountToPay: acc.amountToPay + row.amountToPay,
+        travelSum: acc.travelSum + row.travelSum,
+        parkingSum: acc.parkingSum + row.parkingSum,
+        totalSum: acc.totalSum + row.totalSum,
+        totalHours: acc.totalHours + row.totalHours,
+        totalShifts: acc.totalShifts + row.totalShifts,
+      }),
+      { amountToPay: 0, travelSum: 0, parkingSum: 0, totalSum: 0, totalHours: 0, totalShifts: 0 },
+    );
     const headers = [
       "שם מלא",
       "טלפון",
@@ -167,7 +192,7 @@ export function PayrollReportClient({
     };
     const csvRows = [
       headers.join(","),
-      ...rows.map((row) =>
+      ...rows_.map((row) =>
         [
           csvCell(row.fullName),
           csvCell(row.phone),
@@ -191,12 +216,12 @@ export function PayrollReportClient({
         '""',
         '""',
         '""',
-        totals.totalHours,
-        totals.totalShifts,
-        totals.amountToPay,
-        totals.travelSum,
-        totals.parkingSum,
-        totals.totalSum,
+        totals_.totalHours,
+        totals_.totalShifts,
+        totals_.amountToPay,
+        totals_.travelSum,
+        totals_.parkingSum,
+        totals_.totalSum,
       ].join(","),
     ];
 
@@ -286,6 +311,11 @@ export function PayrollReportClient({
         ) : null}
 
         {/* Error State */}
+        {notice && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">
+            <p className="text-sm font-medium">{notice}</p>
+          </div>
+        )}
         {error && (
           <div className="rounded-lg border border-destructive bg-destructive/10 p-4 text-destructive">
             <p className="text-sm font-medium">{error}</p>

@@ -50,8 +50,10 @@ export async function getPayrollReport({
 
   if (error) throw new Error(error.message);
 
-  const rows = (data ?? []) as PayrollReportRpcRow[];
+  return toPayrollRows((data ?? []) as PayrollReportRpcRow[]);
+}
 
+function toPayrollRows(rows: PayrollReportRpcRow[]): PayrollRow[] {
   return rows.map((row) => ({
     fullName: row.full_name ?? "",
     phone: row.phone ?? "",
@@ -87,4 +89,16 @@ export async function lockPayrollMonth({ year, month }: { year: number; month: n
   const { data, error } = await supabase.rpc("payroll_lock", { p_month: monthStart(year, month) });
   if (error) return { lock: null, error: "לא הצלחתי לסגור את החודש: " + error.message };
   return { lock: (data ?? null) as PayrollLock };
+}
+
+// 🔒 20.12 (031): lock the month (if it ended) and build the file in ONE database call, so a shift approved at
+// the same moment is either in this file or goes to next month. Never "paid" without being in a file.
+export async function lockAndGetPayroll({ year, month }: { year: number; month: number }): Promise<{
+  lock: PayrollLock; rows: PayrollRow[]; error?: string;
+}> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("payroll_lock_report", { p_month: monthStart(year, month) });
+  if (error) return { lock: null, rows: [], error: "לא הצלחתי להכין את הדוח: " + error.message };
+  const d = (data ?? {}) as { lock?: PayrollLock; rows?: PayrollReportRpcRow[] };
+  return { lock: (d.lock ?? null) as PayrollLock, rows: toPayrollRows(d.rows ?? []) };
 }
