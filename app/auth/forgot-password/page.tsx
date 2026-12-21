@@ -2,7 +2,7 @@
 
 import type React from "react";
 
-import { createClient } from "@/lib/supabase/client";
+import { requestPasswordResetAction } from "@/lib/password-reset/actions";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -14,17 +14,14 @@ export default function ForgotPasswordPage() {
 
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    const supabase = createClient();
     setIsLoading(true);
     setError(null);
     setSuccess(false);
 
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/auth/reset-password`
-      });
-
-      if (error) throw error;
+      // 21.12: Supabase's own reset mail reaches only the project team, so the office sends a temporary password
+      const res = await requestPasswordResetAction(email);
+      if ("error" in res) throw new Error(res.error);
 
       setSuccess(true);
     } catch (error: unknown) {
@@ -42,7 +39,9 @@ export default function ForgotPasswordPage() {
 
           {success ? (
             <div className="alert alert-success" role="alert">
-              בדקי את האימייל שלך לקבלת קישור לאיפוס סיסמה!
+              הבקשה נשלחה למשרד. סיסמה זמנית תגיע למייל שלך (כדאי לבדוק גם בספאם).
+              <br />
+              אחרי ההתחברות המערכת תבקש לבחור סיסמה חדשה.
             </div>
           ) : (
             <form onSubmit={handleResetPassword}>
@@ -61,7 +60,7 @@ export default function ForgotPasswordPage() {
                   disabled={isLoading}
                   style={{ direction: "ltr" }} // אימייל תמיד יותר נוח ב-LTR
                 />
-                <div className="form-text">נשלח לך קישור לאיפוס הסיסמה</div>
+                <div className="form-text">המשרד ישלח לך סיסמה זמנית למייל הזה</div>
               </div>
 
               {error && (
@@ -82,10 +81,10 @@ export default function ForgotPasswordPage() {
                       role="status"
                       aria-hidden="true"
                     ></span>
-                    שולחת...
+                    שולחים...
                   </>
                 ) : (
-                  "שלחי קישור לאיפוס"
+                  "שליחת בקשה לאיפוס"
                 )}
               </button>
             </form>

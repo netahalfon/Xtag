@@ -10,6 +10,7 @@ import { BlacklistBadge, BlacklistControl } from "@/components/blacklist-control
 import type { BlacklistMark } from "@/lib/blacklist/types"
 import { WorkerRatingCard } from "@/components/worker-rating-card"
 import { OfficeControl } from "@/components/office-control"
+import { ResetRequestsBanner, TempPasswordButton } from "@/components/temp-password-control"
 
 const roleLabels: Record<User["role"], string> = {
   worker: "עובד",
@@ -66,6 +67,10 @@ export function AllWorkers({ users, blacklist = [] }: AllWorkersProps) {
             <div className="mb-2 font-semibold text-black">🏢 עובד/ת משרד (שעות × תעריף)</div>
             <OfficeControl workerId={selectedUser.id} />
           </div>
+          <div className="rounded-lg border border-gray-200 bg-white p-4">
+            <div className="mb-2 font-semibold text-black">🔑 סיסמה לפורטל</div>
+            <TempPasswordButton userId={selectedUser.id} name={selectedUser.full_name} role={selectedUser.role} />
+          </div>
           <div className="rounded-lg border border-red-200 bg-red-50/40 p-4">
             <div className="mb-2 font-semibold text-black">⛔ רשימה שחורה - צוות</div>
             <BlacklistControl workerId={selectedUser.id} mark={markByWorker.get(selectedUser.id)} isAdmin onChange={setMarks} />
@@ -85,6 +90,7 @@ export function AllWorkers({ users, blacklist = [] }: AllWorkersProps) {
     <div dir="rtl" className="min-h-screen bg-white p-6">
       <div className="mx-auto max-w-7xl">
         <h1 className="mb-8 text-3xl font-bold text-black">כל העובדים</h1>
+        <ResetRequestsBanner />
 
         <div className="sticky top-20 z-40 -mx-1 mb-4 bg-white px-1 py-3 relative">
           <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />

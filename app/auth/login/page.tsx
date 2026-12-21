@@ -53,6 +53,14 @@ export default function LoginPage() {
         userData && userData.length > 0 ? userData[0].role : "worker";
 
       let redirectPath = "/";
+
+      // 🔑 21.12: signed in with a temporary password from the office -> choose a new one first
+      const { data: mustChange } = await supabase.rpc("pw_must_change_status");
+      if (mustChange === true) {
+        router.push("/auth/reset-password?forced=1");
+        router.refresh();
+        return;
+      }
       switch (userRole) {
         case "admin":
           redirectPath = "/admin/all-shifts";
