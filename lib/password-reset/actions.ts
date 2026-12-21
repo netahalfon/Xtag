@@ -67,7 +67,7 @@ export async function adminTempPasswordAction(
     const m = error.message || "";
     return {
       error: /forbidden/.test(m) ? "רק אדמין יכול לאפס סיסמה."
-        : /admin target/.test(m) ? "לא מאפסים כאן סיסמה של אדמין. לפנות לתמוז."
+        : /admin target/.test(m) ? "סיסמה של אדמין מאפס רק תמוז."
         : /worker not found/.test(m) ? "העובד/ת לא נמצא/ה."
         : m,
     };

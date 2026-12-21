@@ -52,7 +52,6 @@ async function runReset(userId: string, label: string): Promise<Result | null> {
 export function TempPasswordButton({ userId, name, role }: { userId: string; name: string; role: string }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
-  if (role === "admin") return null;
   return (
     <div className="space-y-2">
       <Button
