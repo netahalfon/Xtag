@@ -2,14 +2,16 @@
 
 // 📄 08.12 (Tamuz): the office's side of worker documents.
 //   🔎 לבדיקה — every uploaded file waits here: open it, approve, or reject with a reason (the worker gets one mail).
+//   📁 (22.12) December forms: the old upload filed every 101 under the current year; the office says which year it is.
+//   🆘 (22.12) who chose a file that was refused and sent nothing since, and why.
 //   📅 שנה — who has a 101 for the year (+ ID + discharge), active workers first; copy the missing list for WhatsApp.
 import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  docsDecideAction, docsQueueAction, docsUrlAction, docsYearAction, KIND_LABEL, STATUS_LABEL,
-  type DocStatus, type QueueDoc, type YearRow,
+  docsDecideAction, docsExtraAction, docsFormYearAction, docsQueueAction, docsUrlAction, docsYearAction, KIND_LABEL, STATUS_LABEL,
+  type DocsExtra, type DocStatus, type QueueDoc, type YearRow,
 } from "@/lib/docs/actions";
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -23,6 +25,7 @@ export default function AdminDocsClient() {
   const years = now.getMonth() === 11 ? [now.getFullYear() + 1, now.getFullYear()] : [now.getFullYear()];
   const [tab, setTab] = useState<"queue" | "year">("queue");
   const [queue, setQueue] = useState<QueueDoc[] | null>(null);
+  const [extra, setExtra] = useState<DocsExtra>({ old: [], tries: [] });
   const [year, setYear] = useState(years[0]);
   const [rows, setRows] = useState<YearRow[] | null>(null);
   const [activeOnly, setActiveOnly] = useState(true);
@@ -34,6 +37,7 @@ export default function AdminDocsClient() {
 
   const loadQueue = async () => {
     try { setQueue(await docsQueueAction()); } catch (e: any) { setErr(e.message); setQueue([]); }
+    try { setExtra(await docsExtraAction()); } catch (e: any) { setErr(e.message); }
   };
   const loadYear = async (y: number) => {
     setRows(null);
@@ -58,6 +62,14 @@ export default function AdminDocsClient() {
       setQueue(await docsDecideAction(d.id, approve, why));
       setMsg(approve ? `✅ אושר: ${d.full_name} · ${KIND_LABEL[d.kind]}` : `❌ נדחה ונשלח מייל: ${d.full_name}`);
     } catch (e: any) { setErr(e.message); loadQueue(); } finally { setBusy(false); }
+  };
+
+  const setFormYear = async (d: QueueDoc, y: number) => {
+    setBusy(true); setErr(""); setMsg("");
+    try {
+      await docsFormYearAction(d.id, y);
+      setMsg(`✅ ${d.full_name}: טופס 101 אושר לשנת ${y}`);
+    } catch (e: any) { setErr(e.message); } finally { await loadQueue(); setBusy(false); }
   };
 
   const cutoff = useMemo(() => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toISOString().slice(0, 10); }, []);
@@ -101,6 +113,9 @@ export default function AdminDocsClient() {
                 <div className="d-flex flex-wrap gap-2 align-items-start">
                   <Button variant="outline" onClick={() => open(d)}>👁️ פתיחת הקובץ</Button>
                   <Button disabled={busy} onClick={() => decide(d, true)}>✅ אישור</Button>
+                  {d.kind === "form101" ? years.filter((y) => y !== d.tax_year).map((y) => (
+                    <Button key={y} variant="outline" disabled={busy} onClick={() => setFormYear(d, y)}>זה טופס {y}, לאשר לשנת {y}</Button>
+                  )) : null}
                 </div>
               </div>
               <div className="mt-2 d-flex flex-wrap gap-1">
@@ -116,6 +131,41 @@ export default function AdminDocsClient() {
               </div>
             </Card>
           ))}
+          {extra.old.length ? (
+            <>
+              <h5 className="mt-4 mb-1">📁 טפסי 101 מדצמבר: של איזו שנה? ({extra.old.length})</h5>
+              <p className="small text-muted mb-2">הטפסים האלה הועלו לפני 22.12 ונרשמו אוטומטית לשנה שבה הועלו. לפתוח כל טופס, לראות איזו שנת מס כתובה בו, וללחוץ על השנה הנכונה. הלחיצה גם מאשרת את הטופס.</p>
+              {extra.old.map((d) => (
+                <Card key={d.id} className="p-3 mb-2">
+                  <div className="d-flex justify-content-between flex-wrap gap-2">
+                    <div>
+                      <div className="fw-semibold">{d.full_name} {d.employee_number ? <span className="text-muted">#{d.employee_number}</span> : null}</div>
+                      <div className="small text-muted">הועלה {fmt(d.created_at)} · רשום לשנת {d.tax_year}{d.id_number ? ` · ת״ז ${d.id_number}` : ""}</div>
+                    </div>
+                    <div className="d-flex flex-wrap gap-2 align-items-start">
+                      <Button variant="outline" onClick={() => open(d)}>👁️ פתיחת הקובץ</Button>
+                      {[d.tax_year! + 1, d.tax_year!].map((y) => (
+                        <Button key={y} variant="outline" disabled={busy} onClick={() => setFormYear(d, y)}>זה טופס {y}</Button>
+                      ))}
+                    </div>
+                  </div>
+                </Card>
+              ))}
+            </>
+          ) : null}
+          {extra.tries.length ? (
+            <>
+              <h5 className="mt-4 mb-1">🆘 ניסו להעלות ונתקעו ({extra.tries.length})</h5>
+              <p className="small text-muted mb-2">הקובץ לא התקבל בבדיקה האוטומטית, ומאז לא נשלח קובץ אחר. הקובץ עצמו לא נשמר, רק הסיבה.</p>
+              {extra.tries.map((t) => (
+                <div key={t.id} className="border-bottom py-2">
+                  <div><b>{t.full_name}</b> · {KIND_LABEL[t.kind]}{t.tax_year ? ` ${t.tax_year}` : ""}{t.phone ? <> · <a href={`tel:${t.phone}`} dir="ltr">{t.phone}</a></> : null}</div>
+                  <div className="small text-danger">{t.reason}</div>
+                  <div className="small text-muted">{fmt(t.created_at)}{t.times > 1 ? ` · ${t.times} ניסיונות` : ""}</div>
+                </div>
+              ))}
+            </>
+          ) : null}
           {recent.length ? (
             <>
               <h6 className="mt-4 text-muted">טופלו ב-7 הימים האחרונים</h6>
@@ -123,6 +173,9 @@ export default function AdminDocsClient() {
                 <div key={d.id} className="small border-bottom py-1">
                   {STATUS_LABEL[d.status]} · {d.full_name} · {KIND_LABEL[d.kind]}{d.tax_year ? ` ${d.tax_year}` : ""}
                   {d.reason ? ` · ${d.reason}` : ""} · {d.reviewed_by_name || ""} {d.reviewed_at ? fmt(d.reviewed_at) : ""}
+                  {d.kind === "form101" && d.status === "approved" ? years.filter((y) => y !== d.tax_year).map((y) => (
+                    <button key={y} type="button" className="btn btn-link btn-sm py-0" disabled={busy} onClick={() => setFormYear(d, y)}>↩️ שנה לא נכונה? להעביר ל-{y}</button>
+                  )) : null}
                 </div>
               ))}
             </>

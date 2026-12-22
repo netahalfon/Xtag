@@ -23,6 +23,10 @@ export type YearRow = {
   tax_need: boolean | null; tax_coord: DocStatus | null;
 };
 
+/** 22.12: a file the browser check refused and that was not sent (only the reason is kept) */
+export type TryRow = { id: number; kind: DocKind; tax_year: number | null; reason: string; created_at: string; full_name: string; phone: string | null; times: number };
+export type DocsExtra = { old: QueueDoc[]; tries: TryRow[] };
+
 const KIND_LABEL: Record<DocKind, string> = { form101: "טופס 101", id_card: "צילום תעודת זהות", discharge: "תעודת שחרור", tax_coord: "אישור תיאום מס" };
 
 function he(msg: string) {
@@ -34,6 +38,7 @@ function he(msg: string) {
     [/too many uploads/, "יותר מדי העלאות היום. לנסות מחר או לפנות למשרד."],
     [/answer required/, "צריך לבחור כן או לא."],
     [/reason required/, "חובה לכתוב סיבה לדחייה."],
+    [/year taken/, "כבר יש לעובד/ת טופס 101 לשנה הזאת. לרענן ולבדוק."],
     [/not pending/, "המסמך כבר טופל. לרענן."],
     [/not found/, "המסמך לא נמצא."],
     [/not authenticated|jwt/i, "החיבור פג. להתחבר מחדש ולנסות שוב."],
@@ -71,9 +76,24 @@ async function docsSubmitAction_(kind: DocKind, year: number | null, path: strin
   return docsStatusAction_();
 }
 
+/** 22.12: keep the reason of a refused file, so the office can help. Never the file itself. */
+async function docsLogTryAction_(kind: DocKind, year: number | null, reason: string): Promise<null> {
+  await rpc("docs_log_try", { p_kind: kind, p_year: year, p_reason: reason });
+  return null;
+}
+
 // ── the office (admin) ────────────────────────────────────────────────────────
 async function docsQueueAction_(): Promise<QueueDoc[]> {
   return (await rpc<QueueDoc[]>("docs_admin_queue")) ?? [];
+}
+/** 22.12: December forms filed under the wrong year + who got stuck */
+async function docsExtraAction_(): Promise<DocsExtra> {
+  return (await rpc<DocsExtra>("docs_admin_extra")) ?? { old: [], tries: [] };
+}
+/** the office read the form and says which year it is for: approved for that year */
+async function docsFormYearAction_(id: string, year: number): Promise<null> {
+  await rpc("docs_admin_form_year", { p_id: id, p_year: year });
+  return null;
 }
 async function docsYearAction_(year: number): Promise<YearRow[]> {
   return (await rpc<YearRow[]>("docs_admin_year", { p_year: year })) ?? [];
@@ -115,6 +135,9 @@ export async function docsStatusAction() { return guard(() => docsStatusAction_(
 export async function docsSetSoldierAction(...a: Parameters<typeof docsSetSoldierAction_>) { return guard(() => docsSetSoldierAction_(...a)); }
 export async function docsSetTaxCoordAction(...a: Parameters<typeof docsSetTaxCoordAction_>) { return guard(() => docsSetTaxCoordAction_(...a)); }
 export async function docsSubmitAction(...a: Parameters<typeof docsSubmitAction_>) { return guard(() => docsSubmitAction_(...a)); }
+export async function docsLogTryAction(...a: Parameters<typeof docsLogTryAction_>) { return guard(() => docsLogTryAction_(...a)); }
+export async function docsExtraAction() { return guard(() => docsExtraAction_()); }
+export async function docsFormYearAction(...a: Parameters<typeof docsFormYearAction_>) { return guard(() => docsFormYearAction_(...a)); }
 export async function docsQueueAction() { return guard(() => docsQueueAction_()); }
 export async function docsYearAction(...a: Parameters<typeof docsYearAction_>) { return guard(() => docsYearAction_(...a)); }
 export async function docsUrlAction(...a: Parameters<typeof docsUrlAction_>) { return guard(() => docsUrlAction_(...a)); }

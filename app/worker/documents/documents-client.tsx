@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import {
-  docsSetSoldierAction, docsSetTaxCoordAction, docsStatusAction, docsSubmitAction, FORM101_URL, KIND_LABEL, STATUS_LABEL,
+  docsLogTryAction, docsSetSoldierAction, docsSetTaxCoordAction, docsStatusAction, docsSubmitAction, FORM101_URL, KIND_LABEL, STATUS_LABEL,
   type DocKind, type DocsStatus, type MyDoc,
 } from "@/lib/docs/actions";
 import { prepareAndCheck, type CheckResult } from "@/lib/docs/check";
@@ -59,10 +59,12 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
       if (kind === "form101" && idNumber.length !== 9) throw new Error("חסר מספר תעודת זהות בפרופיל. לעדכן בפרופיל ואז להעלות.");
       const { file, check } = await prepareAndCheck(kind, files, { year, idNumber });
       if (check.ok) await send(kind, year, file, check);
-      else setDoubt({ key, kind, year, file, check });
-    } catch (e: any) { setErr(e.message); window.scrollTo({ top: 0, behavior: "smooth" }); }
+      else { setDoubt({ key, kind, year, file, check }); logTry(kind, year, check.reason); }
+    } catch (e: any) { setErr(e.message); logTry(kind, year, e.message); window.scrollTo({ top: 0, behavior: "smooth" }); }
     finally { setBusy(null); setStep(""); }
   };
+  // 22.12: the office sees who got stuck and why; a failed report never bothers the worker
+  const logTry = (kind: DocKind, year: number | null, reason: string) => { docsLogTryAction(kind, year, reason).catch(() => {}); };
   const send = async (kind: DocKind, year: number | null, file: File, check: CheckResult) => {
     setStep("מעלה…");
     let bucket = "worker-docs", path = `${userId}/${kind}/${Date.now()}.pdf`;
@@ -82,7 +84,7 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
   const sendAnyway = async () => {
     if (!doubt) return;
     setBusy(doubt.key); setErr(""); setMsg("");
-    try { await send(doubt.kind, doubt.year, doubt.file, doubt.check); } catch (e: any) { setErr(e.message); }
+    try { await send(doubt.kind, doubt.year, doubt.file, doubt.check); } catch (e: any) { setErr(e.message); logTry(doubt.kind, doubt.year, e.message); }
     finally { setBusy(null); setStep(""); }
   };
   const doubtBox = (key: string) => doubt?.key !== key ? null : (

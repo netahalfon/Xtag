@@ -1,6 +1,6 @@
 // 08.12: the client-facing documents actions — each server action returns its error; here it is thrown again (Hebrew text).
 import * as S from "./server-actions";
-export type { DocKind, DocStatus, MyDoc, DocsStatus, QueueDoc, YearRow } from "./server-actions";
+export type { DocKind, DocStatus, MyDoc, DocsStatus, QueueDoc, YearRow, TryRow, DocsExtra } from "./server-actions";
 import type { DocKind, DocStatus } from "./server-actions";
 
 type ActErr = { __error: string };
@@ -21,6 +21,9 @@ export const docsStatusAction = () => unwrap(S.docsStatusAction());
 export const docsSetSoldierAction = (...a: Parameters<typeof S.docsSetSoldierAction>) => unwrap(S.docsSetSoldierAction(...a));
 export const docsSetTaxCoordAction = (...a: Parameters<typeof S.docsSetTaxCoordAction>) => unwrap(S.docsSetTaxCoordAction(...a));
 export const docsSubmitAction = (...a: Parameters<typeof S.docsSubmitAction>) => unwrap(S.docsSubmitAction(...a));
+export const docsLogTryAction = (...a: Parameters<typeof S.docsLogTryAction>) => unwrap(S.docsLogTryAction(...a));
+export const docsExtraAction = () => unwrap(S.docsExtraAction());
+export const docsFormYearAction = (...a: Parameters<typeof S.docsFormYearAction>) => unwrap(S.docsFormYearAction(...a));
 export const docsQueueAction = () => unwrap(S.docsQueueAction());
 export const docsYearAction = (...a: Parameters<typeof S.docsYearAction>) => unwrap(S.docsYearAction(...a));
 export const docsUrlAction = (...a: Parameters<typeof S.docsUrlAction>) => unwrap(S.docsUrlAction(...a));
