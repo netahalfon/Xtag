@@ -24,6 +24,9 @@ function latest(docs: MyDoc[], kind: DocKind, year: number | null): MyDoc | null
   return docs.find((d) => d.kind === kind && (d.tax_year ?? null) === year) ?? null; // docs come newest first
 }
 
+/** may still be replaced by the worker: everything the office itself did not approve */
+const open = (d: MyDoc) => d.status !== "approved" || !d.reviewed_at;
+
 function StatusLine({ doc }: { doc: MyDoc | null }) {
   if (!doc) return <div className="text-danger fw-semibold">⛔ עוד לא הועלה</div>;
   return (
@@ -44,6 +47,7 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
   const [busy, setBusy] = useState<string | null>(null);
   const [step, setStep] = useState("");
   const [doubt, setDoubt] = useState<Doubt | null>(null);
+  const [refused, setRefused] = useState<Record<string, number>>({}); // how many times this document was refused in this visit
 
   const load = async () => {
     setErr("");
@@ -59,7 +63,7 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
       if (kind === "form101" && idNumber.length !== 9) throw new Error("חסר מספר תעודת זהות בפרופיל. לעדכן בפרופיל ואז להעלות.");
       const { file, check } = await prepareAndCheck(kind, files, { year, idNumber });
       if (check.ok) await send(kind, year, file, check);
-      else { setDoubt({ key, kind, year, file, check }); logTry(kind, year, check.reason); }
+      else { setDoubt({ key, kind, year, file, check }); setRefused((x) => ({ ...x, [key]: (x[key] ?? 0) + 1 })); logTry(kind, year, check.reason); }
     } catch (e: any) { setErr(e.message); logTry(kind, year, e.message); window.scrollTo({ top: 0, behavior: "smooth" }); }
     finally { setBusy(null); setStep(""); }
   };
@@ -78,7 +82,7 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
     setSt(await docsSubmitAction(kind, year, path, check.ok, check.note));
     setDoubt(null);
     const what = `${KIND_LABEL[kind]}${year ? " " + year : ""}`;
-    setMsg(check.ok ? `✅ ${what} הועלה וזוהה. המשרד יבדוק ויעדכן.` : `🟠 ${what} נשלח למשרד. הוא ייחשב רק אחרי שהמשרד יאשר אותו.`);
+    setMsg(check.ok ? `✅ ${what} נבדק ואושר.` : `🟠 ${what} נשלח למשרד. הוא ייחשב רק אחרי שהמשרד יאשר אותו.`);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const sendAnyway = async () => {
@@ -89,9 +93,14 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
   };
   const doubtBox = (key: string) => doubt?.key !== key ? null : (
     <div className="alert alert-warning mt-2 mb-0">
-      <div className="fw-semibold">🟠 הקובץ עוד לא הועלה. {doubt.check.reason}</div>
-      <div className="small my-2">הכי מהיר: לבחור קובץ אחר בכפתור למעלה. אם זה באמת המסמך הנכון, אפשר לשלוח אותו לבדיקת המשרד, והוא ייחשב רק אחרי שיאשרו אותו.</div>
-      <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={sendAnyway}>{busy === key ? "שולח…" : "זה המסמך הנכון, לשלוח למשרד"}</Button>
+      <div className="fw-semibold">❌ הקובץ לא התקבל ולא הועלה. {doubt.check.reason}</div>
+      <div className="small mt-2">לתקן ולבחור קובץ בכפתור למעלה. קובץ תקין מאושר מיד.</div>
+      {(refused[key] ?? 0) >= 2 ? (
+        <>
+          <div className="small my-2">ניסית שוב וזה באמת המסמך הנכון? אפשר לשלוח אותו לבדיקת המשרד, והוא ייחשב רק אחרי שיאשרו אותו.</div>
+          <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={sendAnyway}>{busy === key ? "שולח…" : "זה המסמך הנכון, לשלוח למשרד"}</Button>
+        </>
+      ) : null}
     </div>
   );
 
@@ -112,10 +121,10 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
   return (
     <div className="container py-4" dir="rtl" style={{ maxWidth: 720 }}>
       <h2 className="mb-1">📄 המסמכים שלי</h2>
-      <p className="text-muted mb-3">{name ? `${name}, ` : ""}כל קובץ נבדק אוטומטית בזמן ההעלאה ואז במשרד. אם משהו לא תקין, נכתוב לך מה לתקן.</p>
+      <p className="text-muted mb-3">{name ? `${name}, ` : ""}כל קובץ נבדק אוטומטית לפני ההעלאה: תקין מאושר מיד, ואם משהו לא תקין כתוב מה לתקן.</p>
 
       {st.blocked ? (
-        <div className="alert alert-danger">⛔ חסרים מסמכים לשנת {st.tax_year}. בלעדיהם אי אפשר לבקש שיבוץ או להשתבץ לאירועים מ-{st.enforce_from.split("-").reverse().map(Number).join(".")}. קובץ שהועלה וזוהה נחשב מיד, לא צריך לחכות לאישור.</div>
+        <div className="alert alert-danger">⛔ חסרים מסמכים לשנת {st.tax_year}. בלעדיהם אי אפשר לבקש שיבוץ או להשתבץ לאירועים מ-{st.enforce_from.split("-").reverse().map(Number).join(".")}. קובץ תקין מאושר מיד.</div>
       ) : done ? (
         <div className="alert alert-success">✅ כל המסמכים הועלו. תודה!</div>
       ) : (
@@ -144,7 +153,7 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
                   onPick={(f) => pick("form101", y, f)} />{doubtBox("form101" + y)}
                 <div className="small text-muted mt-1">הטופס מתחלף כל שנה: ב-1 בינואר צריך למלא טופס חדש לשנה החדשה.</div>
               </>
-            ) : d && d.status !== "approved" ? (
+            ) : d && open(d) ? (
               <><FilePick accept={ACCEPT} label="📤 להחליף קובץ" small busy={busy === "form101" + y} step={step} off={busy !== null} onPick={(f) => pick("form101", y, f)} />{doubtBox("form101" + y)}</>
             ) : null}
           </Card>
@@ -160,7 +169,7 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
               <h5 className="mb-1">🪪 צילום תעודת זהות</h5>
               <StatusLine doc={d} />
             </div>
-            {needs || (d && d.status !== "approved") ? (
+            {needs || (d && open(d)) ? (
               <>
                 <div className="small mt-2 mb-2">צילום ברור של תעודת הזהות (שני הצדדים בתעודה חכמה), כולל <b>הספח</b>. אפשר לבחור כמה תמונות יחד, או PDF אחד.</div>
                 <FilePick accept={ACCEPT} label="📷 העלאת צילום תעודת זהות" busy={busy === "id_card"} step={step} off={busy !== null}
@@ -188,9 +197,9 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
                   <div className="fw-semibold">אישור תיאום מס {st.tax_year}</div>
                   <StatusLine doc={d} />
                 </div>
-                {!d || d.status !== "approved" ? (
+                {!d || open(d) ? (
                   <><FilePick accept={ACCEPT} label={`📤 העלאת אישור תיאום מס ${st.tax_year}`} busy={busy === "tax_coord" + st.tax_year} step={step} off={busy !== null}
-                    small={!!d && d.status === "pending"} onPick={(f) => pick("tax_coord", st.tax_year, f)} />{doubtBox("tax_coord" + st.tax_year)}</>
+                    small={!!d && (d.status === "pending" || d.status === "approved")} onPick={(f) => pick("tax_coord", st.tax_year, f)} />{doubtBox("tax_coord" + st.tax_year)}</>
                 ) : null}
               </div>
             ) : null}
@@ -215,9 +224,9 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
                   <div className="fw-semibold">תעודת שחרור</div>
                   <StatusLine doc={d} />
                 </div>
-                {!d || d.status !== "approved" ? (
+                {!d || open(d) ? (
                   <><FilePick accept={ACCEPT} label="📤 העלאת תעודת שחרור" busy={busy === "discharge"} step={step} off={busy !== null}
-                    small={!!d && d.status === "pending"} onPick={(f) => pick("discharge", null, f)} />{doubtBox("discharge")}</>
+                    small={!!d && (d.status === "pending" || d.status === "approved")} onPick={(f) => pick("discharge", null, f)} />{doubtBox("discharge")}</>
                 ) : null}
               </div>
             ) : null}

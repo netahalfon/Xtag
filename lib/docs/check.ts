@@ -1,9 +1,10 @@
 // 📄 22.12 (Tamuz): is the uploaded file really the document that was asked for? And everything is stored as one PDF.
 // Runs INSIDE the worker's browser (public/doccheck: pdf.js + Tesseract Hebrew): an ID photo is never sent to an outside service.
-// "ok" = recognised → counts at once. Otherwise the worker picks another file, or sends it anyway → status "unverified":
+// "ok" = recognised → approved at once, nobody has to look (22.12 evening, Tamuz). Otherwise it is refused with the reason BEFORE the upload;
+// only after a second refusal the worker may send it to the office → status "unverified":
 // it does not count (still no assignments) until the office opens it and approves.
 export type CheckKind = "form101" | "id_card" | "discharge" | "tax_coord";
-export type CheckResult = { ok: boolean; reason: string; note: string };
+export type CheckResult = { ok: boolean; reason: string; note: string; years?: number[] };
 
 const BASE = "/doccheck";
 export const MAX_BYTES = 10 * 1024 * 1024;
@@ -41,6 +42,7 @@ const LABEL: Record<CheckKind, string> = { form101: "טופס 101", id_card: "ת
 
 // carries an ID number too, but is not an ID card
 const NOT_ID: [string, string][] = [["רישיון נהיגה", "רישיון נהיגה"], ["רשיון נהיגה", "רישיון נהיגה"], ["דרכון", "דרכון"], ["תלוש שכר", "תלוש שכר"], ["תלוש משכורת", "תלוש שכר"], ["כרטיס חבר", "כרטיס חבר"]];
+const WRONG_YEAR = "בקובץ מופיעה שנת המס";
 const LONG = 1200; // Hebrew letters: an ID card or a discharge certificate is short, a form or a contract is not
 
 export function hits(kind: CheckKind, key: string): number {
@@ -54,7 +56,7 @@ export function hasId(text: string, id: string): boolean {
 /** the year printed next to "שנת המס" (0 = not found) */
 export function taxYears(text: string): number[] {
   const out: number[] = [];
-  for (const m of text.matchAll(/ש\s*נ\s*ת\s*ה?\s*מ\s*ס[^\d]{0,15}(20\d\d)(?!\d)|(?:^|[^\d])(20\d\d)[^\d]{0,6}ש\s*נ\s*ת\s*ה?\s*מ\s*ס/g)) out.push(+(m[1] || m[2]));
+  for (const m of text.matchAll(/ש\s*נ\s*ת\s*ה?\s*מ\s*ס[^\d]{0,15}(2\s{0,2}0\s{0,2}\d\s{0,2}\d)(?!\d)|(?:^|[^\d])(20\d\d)[^\d]{0,6}ש\s*נ\s*ת\s*ה?\s*מ\s*ס/g)) out.push(+(m[1] || m[2]).replace(/\s/g, ""));
   return out;
 }
 
@@ -77,12 +79,12 @@ export function judge(kind: CheckKind, text: string, o: { year: number | null; i
     const other = (Object.keys(RULES) as CheckKind[]).find((k) => k !== kind && k !== "tax_coord" && key.length <= LONG && hits(k, key) >= RULES[k].need);
     return bad(other ? `הקובץ נראה כמו ${LABEL[other]} ולא כמו ${LABEL[kind]}.` : `לא זיהינו בקובץ ${LABEL[kind]}.`);
   }
+  const ys = [...taxYears(t), ...taxYears(text)];
   if (o.year) {
-    const ys = [...taxYears(t), ...taxYears(text)];
-    if (ys.length && !ys.includes(o.year)) return bad(`בקובץ מופיעה שנת המס ${ys[0]}, וצריך ${LABEL[kind]} לשנת ${o.year}.`);
+    if (ys.length && !ys.includes(o.year)) return bad(`${WRONG_YEAR} ${ys[0]}, וצריך ${LABEL[kind]} לשנת ${o.year}.`);
   }
   if (kind === "form101" && o.digital && !id) return bad("הטופס נראה ריק: מספר תעודת הזהות שלך לא מופיע בו. צריך למלא, לחתום ואז להעלות.");
-  return { ok: true, reason: "", note: id ? "זוהה אוטומטית, כולל מספר ת״ז" : "זוהה אוטומטית. מספר הת״ז לא נקרא, לבדוק שהוא של העובד/ת" };
+  return { ok: true, reason: "", years: ys, note: id ? "זוהה אוטומטית, כולל מספר ת״ז" : "זוהה אוטומטית. מספר הת״ז לא נקרא, לבדוק שהוא של העובד/ת" };
 }
 
 // ── one PDF out of anything ──────────────────────────────────────────────────
@@ -161,12 +163,59 @@ function turned(c: HTMLCanvasElement, deg: number): HTMLCanvasElement {
 type Page = { text: string; canvas: () => Promise<HTMLCanvasElement> };
 const withTimeout = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
 
-async function readPages(kind: CheckKind, pages: Page[], opt: { year: number | null; idNumber: string }): Promise<CheckResult> {
+/** the official form has four boxes next to "שנת המס": in a PDF the digits are separate pieces, far away in the text order.
+    Put them together by their place on the page. Digits typed into form fields (not printed yet) count too. */
+export function boxedYears(items: { s: string; x: number; y: number }[]): number[] {
+  const out: number[] = [];
+  for (const h of items) {
+    if (heKey(h.s) !== heKey("שנת המס")) continue;
+    const d = items.filter((i) => Math.abs(i.y - h.y) < 7 && /^\d{1,4}$/.test(i.s.trim())).sort((a, b) => a.x - b.x).map((i) => i.s.trim()).join("");
+    if (/^20\d\d$/.test(d)) out.push(+d);
+  }
+  return out;
+}
+
+/** a photo: find the "שנת המס" line in the upper part and read only the digits next to it, enlarged. 0 = could not read */
+async function yearFromPicture(c: HTMLCanvasElement): Promise<number> {
+  const w = await loadTess();
+  const { data } = await w.recognize(c, {}, { text: true, blocks: true });
+  const lines: any[] = data.lines ?? (data.blocks ?? []).flatMap((b: any) => b.paragraphs.flatMap((p: any) => p.lines));
+  const line = lines.find((l) => heKey(l.text).includes(heKey("שנת המס")) && l.bbox.y0 < c.height * 0.45 && l.text.length < 40);
+  if (!line) return 0;
+  const b = line.bbox, h = b.y1 - b.y0, W = (b.x1 - b.x0) * 0.62 + h * 0.4; // the boxes are the left part of the line
+  const votes: number[] = [];
+  const vote = (t: string) => { const y = t.replace(/\D/g, "").match(/20[2-4]\d/); if (y) votes.push(+y[0]); };
+  vote(line.text);
+  try {
+    await w.setParameters({ tessedit_char_whitelist: "0123456789", tessedit_pageseg_mode: "7" });
+    for (const [pad, size] of [[0.05, 60], [0.2, 80]]) {
+      const s = size / h, H = h * (1 + 2 * pad);
+      const o = document.createElement("canvas"); o.width = Math.round(W * s) + 40; o.height = Math.round(H * s) + 20;
+      const g = o.getContext("2d")!; g.fillStyle = "#fff"; g.fillRect(0, 0, o.width, o.height);
+      g.drawImage(c, b.x0 - h * 0.4, b.y0 - h * pad, W, H, 20, 10, W * s, H * s);
+      vote((await w.recognize(o)).data.text);
+    }
+  } finally { await w.setParameters({ tessedit_char_whitelist: "", tessedit_pageseg_mode: "3" }); }
+  return votes.length && votes.every((v) => v === votes[0]) ? votes[0] : 0; // two different readings = not sure
+}
+
+/** a recognised 101 is accepted only with a readable, correct tax year and both pages */
+async function finish101(r: CheckResult, count: number, canvas: () => Promise<HTMLCanvasElement>, year: number | null): Promise<CheckResult> {
+  const bad = (reason: string): CheckResult => ({ ok: false, reason, note: reason });
+  if (count < 2) return bad("הועלה רק עמוד אחד. בטופס 101 יש שני עמודים, וצריך להעלות את שניהם יחד.");
+  if (!year || r.years?.includes(year)) return r;
+  const y = await yearFromPicture(await canvas());
+  if (!y) return bad(`זה טופס 101, אבל שנת המס בראש הטופס לא מולאה או לא קריאה. צריך לכתוב ${year} במשבצות "שנת המס" ולהעלות קובץ ברור.`);
+  return y === year ? r : bad(`${WRONG_YEAR} ${y}, וצריך טופס 101 לשנת ${year}.`);
+}
+
+async function readPages(kind: CheckKind, pages: Page[], opt: { year: number | null; idNumber: string }, count: number): Promise<CheckResult> {
   const typed = pages.map((p) => p.text).join("\n");
   let best: CheckResult | null = null;
   if (heKey(typed).length >= 40 || heKey([...typed].reverse().join("")).length >= 40) {
     best = judge(kind, typed, { ...opt, digital: true });
-    if (best.ok) return best;
+    if (best.ok) return kind === "form101" ? finish101(best, count, pages[0].canvas, opt.year) : best;
+    if (best.reason.startsWith(WRONG_YEAR)) return best; // the year was read as text: no need to look at the picture
   }
   // a scan or a photo: read the picture; when it does not look right, try it turned
   const w = await loadTess();
@@ -176,7 +225,8 @@ async function readPages(kind: CheckKind, pages: Page[], opt: { year: number | n
       const { data } = await w.recognize(turned(await p.canvas(), deg));
       seen += "\n" + data.text;
       const r = judge(kind, seen, { ...opt, digital: false });
-      if (r.ok && !(best && best.reason.startsWith("הטופס נראה ריק"))) return r;
+      if (r.ok && !(best && best.reason.startsWith("הטופס נראה ריק")))
+        return kind === "form101" ? finish101(r, count, async () => turned(await p.canvas(), deg), opt.year) : r;
       if (!best || best.reason.startsWith("לא ")) best = r;
     }
     if (best && !best.reason.startsWith("לא ")) break; // read well enough to know what it is
@@ -204,9 +254,12 @@ export async function prepareAndCheck(kind: CheckKind, files: File[], opt: { yea
     }
     if (pdf) for (let i = 1; i <= Math.min(pdf.numPages, 3); i++) {
       const pg = await pdf.getPage(i);
-      const t = (await pg.getTextContent()).items.map((x: any) => (x.str ?? "") + (x.hasEOL ? "\n" : " ")).join("");
-      const f = (await pg.getAnnotations()).map((a: any) => (typeof a.fieldValue === "string" ? a.fieldValue : "") + " " + (a.contentsObj?.str ?? "")).join(" ");
-      pages.push({ text: t + "\n" + f, canvas: async () => {
+      const items = (await pg.getTextContent()).items, ann = await pg.getAnnotations();
+      const t = items.map((x: any) => (x.str ?? "") + (x.hasEOL ? "\n" : " ")).join("");
+      const ys = boxedYears([...items.filter((x: any) => x.str?.trim()).map((x: any) => ({ s: x.str, x: x.transform[4], y: x.transform[5] })),
+        ...ann.filter((a: any) => typeof a.fieldValue === "string" && a.rect).map((a: any) => ({ s: a.fieldValue, x: a.rect[0], y: a.rect[1] + 3 }))]);
+      const f = ann.map((a: any) => (typeof a.fieldValue === "string" ? a.fieldValue : "") + " " + (a.contentsObj?.str ?? "")).join(" ");
+      pages.push({ text: t + "\n" + f + ys.map((y) => `\nשנת המס ${y}\n`).join(""), canvas: async () => {
         const v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: 1900 / Math.max(v0.width, v0.height) });
         const c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
         await pg.render({ canvasContext: c.getContext("2d")!, viewport: v, intent: "print" }).promise; // "print": also draws while the tab is in the background
@@ -228,7 +281,7 @@ export async function prepareAndCheck(kind: CheckKind, files: File[], opt: { yea
   const file = new File([bytes as BlobPart], "doc.pdf", { type: "application/pdf" });
   const cant: CheckResult = { ok: false, reason: "לא הצלחנו לבדוק את הקובץ במכשיר הזה.", note: "הבדיקה האוטומטית לא רצה במכשיר של העובד/ת" };
   let check = cant;
-  if (pages.length) { try { check = await withTimeout(readPages(kind, pages, opt), 90000); } catch (e) { console.warn("doc check:", e); } }
+  if (pages.length) { try { check = await withTimeout(readPages(kind, pages, opt, pdf ? pdf.numPages : pages.length), 90000); } catch (e) { console.warn("doc check:", e); } }
   try { await pdf?.destroy(); } catch { /* nothing to free */ }
   return { file, check };
 }

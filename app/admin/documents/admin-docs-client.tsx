@@ -1,7 +1,8 @@
 "use client";
 
 // 📄 08.12 (Tamuz): the office's side of worker documents.
-//   🔎 לבדיקה — every uploaded file waits here: open it, approve, or reject with a reason (the worker gets one mail).
+//   🔎 לבדיקה — only files the automatic check refused twice and the worker insisted on. Recognised files are approved at once
+//   (22.12 evening) and listed below as 🤖; the office can still open and refuse one (the worker gets one mail).
 //   📁 (22.12) December forms: the old upload filed every 101 under the current year; the office says which year it is.
 //   🆘 (22.12) who chose a file that was refused and sent nothing since, and why.
 //   📅 שנה — who has a 101 for the year (+ ID + discharge), active workers first; copy the missing list for WhatsApp.
@@ -33,6 +34,7 @@ export default function AdminDocsClient() {
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [undo, setUndo] = useState(""); // an automatically approved file the office wants to refuse
   const [reason, setReason] = useState<Record<string, string>>({});
 
   const loadQueue = async () => {
@@ -88,7 +90,7 @@ export default function AdminDocsClient() {
   return (
     <div className="container py-4" dir="rtl" style={{ maxWidth: 1000 }}>
       <h2 className="mb-1">📄 מסמכי עובדים</h2>
-      <p className="text-muted mb-3">טופס 101 (הטופס הרשמי, חתום) לכל שנה · צילום תעודת זהות · תיאום מס ותעודת שחרור למי שצריך. כל קובץ נבדק כאן.</p>
+      <p className="text-muted mb-3">טופס 101 (הטופס הרשמי, חתום) לכל שנה · צילום תעודת זהות · תיאום מס ותעודת שחרור למי שצריך. קובץ תקין מאושר אוטומטית, וכאן מופיעים רק החריגים.</p>
       <div className="d-flex gap-2 mb-3">
         <Button variant={tab === "queue" ? "default" : "outline"} onClick={() => setTab("queue")}>🔎 לבדיקה ({pending.length})</Button>
         <Button variant={tab === "year" ? "default" : "outline"} onClick={() => setTab("year")}>📅 מצב לפי שנה</Button>
@@ -98,7 +100,7 @@ export default function AdminDocsClient() {
 
       {tab === "queue" ? (
         <>
-          {queue === null ? "טוען…" : pending.length === 0 ? <div className="alert alert-light">אין מסמכים שממתינים לבדיקה 👌</div> : null}
+          {queue === null ? "טוען…" : pending.length === 0 ? <div className="alert alert-light">אין חריגים לבדיקה 👌</div> : null}
           {pending.map((d) => (
             <Card key={d.id} className="p-3 mb-2">
               <div className="d-flex justify-content-between flex-wrap gap-2">
@@ -171,8 +173,16 @@ export default function AdminDocsClient() {
               <h6 className="mt-4 text-muted">טופלו ב-7 הימים האחרונים</h6>
               {recent.map((d) => (
                 <div key={d.id} className="small border-bottom py-1">
-                  {STATUS_LABEL[d.status]} · {d.full_name} · {KIND_LABEL[d.kind]}{d.tax_year ? ` ${d.tax_year}` : ""}
-                  {d.reason ? ` · ${d.reason}` : ""} · {d.reviewed_by_name || ""} {d.reviewed_at ? fmt(d.reviewed_at) : ""}
+                  {d.status === "approved" && !d.reviewed_at ? "🤖 אושר אוטומטית" : STATUS_LABEL[d.status]} · {d.full_name} · {KIND_LABEL[d.kind]}{d.tax_year ? ` ${d.tax_year}` : ""}
+                  {d.reason ? ` · ${d.reason}` : ""}{d.status === "approved" && !d.reviewed_at && /לא נקרא/.test(d.auto_note ?? "") ? " · ⚠️ מספר הת״ז לא נקרא" : ""} · {d.reviewed_by_name || ""} {fmt(d.reviewed_at || d.created_at)}
+                  {d.status === "approved" ? <button type="button" className="btn btn-link btn-sm py-0" onClick={() => open(d)}>👁️ פתיחה</button> : null}
+                  {d.status === "approved" && !d.reviewed_at ? <button type="button" className="btn btn-link btn-sm py-0 text-danger" onClick={() => setUndo(undo === d.id ? "" : d.id)}>לפסול</button> : null}
+                  {undo === d.id && d.status === "approved" ? (
+                    <div className="d-flex gap-2 my-1">
+                      <Input placeholder="סיבת הפסילה (נשלחת לעובד/ת במייל)" value={reason[d.id] || ""} onChange={(e) => setReason((x) => ({ ...x, [d.id]: e.target.value }))} />
+                      <Button size="sm" variant="destructive" disabled={busy} onClick={() => decide(d, false)}>❌ לפסול ולשלוח</Button>
+                    </div>
+                  ) : null}
                   {d.kind === "form101" && d.status === "approved" ? years.filter((y) => y !== d.tax_year).map((y) => (
                     <button key={y} type="button" className="btn btn-link btn-sm py-0" disabled={busy} onClick={() => setFormYear(d, y)}>↩️ שנה לא נכונה? להעביר ל-{y}</button>
                   )) : null}
