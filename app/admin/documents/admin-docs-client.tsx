@@ -16,7 +16,7 @@ const fmt = (iso: string) => new Date(iso).toLocaleString("he-IL", { day: "numer
 const REASONS = ["הקובץ הוא לא טופס 101", "הטופס לא חתום", "חסרים סעיפים בטופס", "טופס של שנה אחרת", "התמונה לא ברורה", "חסר ספח", "זה לא המסמך הנכון"];
 const OK: (DocStatus | null)[] = ["approved", "pending", "legacy"];
 const chip = (s: DocStatus | null) =>
-  s === "approved" ? "✅" : s === "pending" ? "⏳" : s === "legacy" ? "📁" : s === "rejected" ? "❌" : "⛔";
+  s === "approved" ? "✅" : s === "pending" ? "⏳" : s === "unverified" ? "🟠" : s === "legacy" ? "📁" : s === "rejected" ? "❌" : "⛔";
 
 export default function AdminDocsClient() {
   const now = new Date();
@@ -42,8 +42,8 @@ export default function AdminDocsClient() {
   useEffect(() => { loadQueue(); }, []);
   useEffect(() => { if (tab === "year") loadYear(year); }, [tab, year]);
 
-  const pending = (queue ?? []).filter((d) => d.status === "pending");
-  const recent = (queue ?? []).filter((d) => d.status !== "pending");
+  const pending = (queue ?? []).filter((d) => d.status === "pending" || d.status === "unverified");
+  const recent = (queue ?? []).filter((d) => d.status !== "pending" && d.status !== "unverified");
 
   const open = async (d: QueueDoc) => {
     const w = window.open("", "_blank"); // opened now, or the browser blocks the pop-up after the await
@@ -94,6 +94,9 @@ export default function AdminDocsClient() {
                   <div className="fw-semibold">{d.full_name} {d.employee_number ? <span className="text-muted">#{d.employee_number}</span> : null}</div>
                   <div>{KIND_LABEL[d.kind]}{d.tax_year ? ` לשנת ${d.tax_year}` : ""} {d.kind === "discharge" ? "🎖️" : ""}</div>
                   <div className="small text-muted">הועלה {fmt(d.created_at)}{d.id_number ? ` · ת״ז ${d.id_number}` : ""}</div>
+                  {d.status === "unverified"
+                    ? <div className="small fw-semibold text-danger">🟠 לא זוהה אוטומטית, והעובד/ת ביקש/ה שתבדקו: {d.auto_note} עד האישור כאן אי אפשר לשבץ.</div>
+                    : d.auto_note ? <div className="small text-success">🤖 {d.auto_note}</div> : null}
                 </div>
                 <div className="d-flex gap-2 align-items-start">
                   <Button variant="outline" onClick={() => open(d)}>👁️ פתיחת הקובץ</Button>
@@ -139,7 +142,7 @@ export default function AdminDocsClient() {
           {rows === null ? "טוען…" : (
             <>
               <div className="mb-2">
-                <b>{view.length}</b> עובדים · ✅ {count("approved")} אושרו · ⏳ {count("pending")} ממתינים · 📁 {count("legacy")} ישנים ·
+                <b>{view.length}</b> עובדים · ✅ {count("approved")} אושרו · ⏳ {count("pending")} ממתינים · 🟠 {count("unverified")} לא זוהו · 📁 {count("legacy")} ישנים ·
                 ❌ {count("rejected")} נדחו · <span className="text-danger">⛔ {count(null)} לא העלו</span>
                 {missing101.length ? <Button size="sm" variant="outline" className="ms-2" onClick={copyMissing}>📋 העתקת החסרים ({missing101.length})</Button> : null}
               </div>
@@ -161,7 +164,7 @@ export default function AdminDocsClient() {
                   </tbody>
                 </table>
               </div>
-              <div className="small text-muted">✅ אושר · ⏳ ממתין לבדיקה · 📁 קובץ ישן שלא נבדק · ❌ נדחה · ⛔ לא הועלה · — עוד לא ענה/תה</div>
+              <div className="small text-muted">✅ אושר · ⏳ ממתין לבדיקה · 🟠 לא זוהה, לא נספר עד אישור · 📁 קובץ ישן שלא נבדק · ❌ נדחה · ⛔ לא הועלה · — עוד לא ענה/תה</div>
             </>
           )}
         </>

@@ -1,0 +1,234 @@
+// 📄 22.12 (Tamuz): is the uploaded file really the document that was asked for? And everything is stored as one PDF.
+// Runs INSIDE the worker's browser (public/doccheck: pdf.js + Tesseract Hebrew): an ID photo is never sent to an outside service.
+// "ok" = recognised → counts at once. Otherwise the worker picks another file, or sends it anyway → status "unverified":
+// it does not count (still no assignments) until the office opens it and approves.
+export type CheckKind = "form101" | "id_card" | "discharge" | "tax_coord";
+export type CheckResult = { ok: boolean; reason: string; note: string };
+
+const BASE = "/doccheck";
+export const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_PAGES = 8;
+
+// ── the rules (pure, no browser) ─────────────────────────────────────────────
+const FINALS: Record<string, string> = { "ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ" };
+/** Hebrew letters only, no spaces or final forms: OCR and PDFs split words and lines in odd places */
+export const heKey = (s: string) => s.replace(/[^א-ת]/g, "").replace(/[ךםןףץ]/g, (c) => FINALS[c]);
+
+/** does the text contain the phrase, with a few OCR mistakes allowed (1 per 6 letters)? */
+export function hasPhrase(key: string, phrase: string): boolean {
+  const p = heKey(phrase);
+  if (key.includes(p)) return true;
+  const max = Math.floor(p.length / 6);
+  if (!max) return false;
+  let prev = Array.from({ length: p.length + 1 }, (_, i) => i);
+  for (let j = 1; j <= key.length; j++) {
+    const cur = [0];
+    for (let i = 1; i <= p.length; i++) cur[i] = Math.min(prev[i] + 1, cur[i - 1] + 1, prev[i - 1] + (p[i - 1] === key[j - 1] ? 0 : 1));
+    if (cur[p.length] <= max) return true;
+    prev = cur;
+  }
+  return false;
+}
+
+// need = how many different phrases must appear
+const RULES: Record<CheckKind, { need: number; phrases: string[] }> = {
+  form101: { need: 4, phrases: ["כרטיס עובד", "ובקשה להקלה ולתיאום מס", "פרטי העובד", "פרטי המעסיק", "פרטי המעביד", "פרטים על הכנסותיי ממעביד זה", "פרטים על הכנסותיי ממעסיק זה", "פרטים על הכנסות אחרות", "אני מבקש פטור או זיכוי ממס", "פרטים על ילדיי שבשנת המס"] },
+  id_card: { need: 2, phrases: ["תעודת זהות", "מדינת ישראל", "ספח לתעודת", "משרד הפנים", "רשות האוכלוסין", "מספר הזהות", "תאריך לידה", "מקום הלידה", "שם האב", "הוצאה בתאריך", "אזרחות ישראלית"] },
+  discharge: { need: 2, phrases: ["תעודת שחרור", "אישור שירות", "צבא הגנה לישראל", "שירות סדיר", "שירות חובה", "מספר אישי", "תאריך שחרור", "שירות לאומי", "שירות אזרחי", "שוחרר משירות", "תאריך גיוס", "משרד הביטחון"] },
+  tax_coord: { need: 2, phrases: ["אישור תיאום מס", "תיאום מס", "פקיד שומה", "רשות המסים", "ניכוי מס במקור", "לנכות מס", "אישור לעובד", "הקלה במס", "שיעור הניכוי", "מעסיק משני", "משכורת נוספת"] },
+};
+const LABEL: Record<CheckKind, string> = { form101: "טופס 101", id_card: "תעודת זהות", discharge: "תעודת שחרור", tax_coord: "אישור תיאום מס" };
+
+// carries an ID number too, but is not an ID card
+const NOT_ID: [string, string][] = [["רישיון נהיגה", "רישיון נהיגה"], ["רשיון נהיגה", "רישיון נהיגה"], ["דרכון", "דרכון"], ["תלוש שכר", "תלוש שכר"], ["תלוש משכורת", "תלוש שכר"], ["כרטיס חבר", "כרטיס חבר"]];
+const LONG = 1200; // Hebrew letters: an ID card or a discharge certificate is short, a form or a contract is not
+
+export function hits(kind: CheckKind, key: string): number {
+  return RULES[kind].phrases.filter((p) => hasPhrase(key, p)).length;
+}
+/** the 9-digit ID appears (digits may be split into boxes; leading zeros may be missing) */
+export function hasId(text: string, id: string): boolean {
+  const n = id.replace(/\D/g, "").replace(/^0+/, "");
+  return n.length >= 6 && text.replace(/[^\d]/g, "").includes(n);
+}
+/** the year printed next to "שנת המס" (0 = not found) */
+export function taxYears(text: string): number[] {
+  const out: number[] = [];
+  for (const m of text.matchAll(/ש\s*נ\s*ת\s*ה?\s*מ\s*ס[^\d]{0,15}(20\d\d)(?!\d)|(?:^|[^\d])(20\d\d)[^\d]{0,6}ש\s*נ\s*ת\s*ה?\s*מ\s*ס/g)) out.push(+(m[1] || m[2]));
+  return out;
+}
+
+export function judge(kind: CheckKind, text: string, o: { year: number | null; idNumber: string; digital: boolean }): CheckResult {
+  const bad = (reason: string): CheckResult => ({ ok: false, reason, note: reason });
+  const flipped = [...text].reverse().join(""); // some PDFs store Hebrew back to front
+  const t = hits("form101", heKey(flipped)) + hits(kind, heKey(flipped)) > hits("form101", heKey(text)) + hits(kind, heKey(text)) ? flipped : text;
+  const key = heKey(t);
+  const id = hasId(text, o.idNumber) || hasId(flipped, o.idNumber);
+  if (key.length < 12) return bad("לא הצלחנו לקרוא טקסט בקובץ. לצלם שוב: ישר, מקרוב, באור טוב ובלי השתקפות.");
+  const is101 = hits("form101", key) >= RULES.form101.need;
+  if (kind !== "form101" && is101) return bad(`הקובץ נראה כמו טופס 101 ולא כמו ${LABEL[kind]}.`);
+  if (kind === "id_card") {
+    const not = NOT_ID.find(([p]) => key.includes(heKey(p)));
+    if (not) return bad(`הקובץ נראה כמו ${not[1]} ולא כמו תעודת זהות.`);
+  }
+  if ((kind === "id_card" || kind === "discharge") && key.length > LONG) return bad(`לא נראה כמו ${LABEL[kind]}: זה טופס או מסמך ארוך.`);
+  const n = hits(kind, key);
+  if (!(n >= RULES[kind].need || (kind === "id_card" && n >= 1 && id))) {
+    const other = (Object.keys(RULES) as CheckKind[]).find((k) => k !== kind && k !== "tax_coord" && key.length <= LONG && hits(k, key) >= RULES[k].need);
+    return bad(other ? `הקובץ נראה כמו ${LABEL[other]} ולא כמו ${LABEL[kind]}.` : `לא זיהינו בקובץ ${LABEL[kind]}.`);
+  }
+  if (o.year) {
+    const ys = [...taxYears(t), ...taxYears(text)];
+    if (ys.length && !ys.includes(o.year)) return bad(`בקובץ מופיעה שנת המס ${ys[0]}, וצריך ${LABEL[kind]} לשנת ${o.year}.`);
+  }
+  if (kind === "form101" && o.digital && !id) return bad("הטופס נראה ריק: מספר תעודת הזהות שלך לא מופיע בו. צריך למלא, לחתום ואז להעלות.");
+  return { ok: true, reason: "", note: id ? "זוהה אוטומטית, כולל מספר ת״ז" : "זוהה אוטומטית. מספר הת״ז לא נקרא, לבדוק שהוא של העובד/ת" };
+}
+
+// ── one PDF out of anything ──────────────────────────────────────────────────
+async function imageToCanvas(file: File, max: number): Promise<HTMLCanvasElement> {
+  let bmp: ImageBitmap;
+  try { bmp = await createImageBitmap(file); }
+  catch { throw new Error("אי אפשר לפתוח את התמונה הזו (למשל HEIC מאייפון). לצלם ישר מהעמוד הזה, או להעלות JPG או PDF."); }
+  if (Math.max(bmp.width, bmp.height) < 500) throw new Error("התמונה קטנה מדי ולא קריאה. להעלות את התמונה המקורית, לא תמונה מוקטנת.");
+  const s = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); // a transparent PNG would turn black
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  return c;
+}
+const jpeg = (c: HTMLCanvasElement) => new Promise<Uint8Array>((res, rej) =>
+  c.toBlob((b) => (b ? b.arrayBuffer().then((a) => res(new Uint8Array(a))) : rej(new Error("לא הצלחנו לעבד את התמונה."))), "image/jpeg", 0.85));
+
+/** a minimal PDF: one JPEG per A4 page (upright or sideways, like the photo) */
+export function pdfFromJpegs(pages: { data: Uint8Array; w: number; h: number }[]): Uint8Array {
+  const enc = new TextEncoder(), parts: Uint8Array[] = [], offs: number[] = [];
+  let len = 0;
+  const put = (x: string | Uint8Array) => { const b = typeof x === "string" ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const obj = (n: number, body: () => void) => { offs[n] = len; put(`${n} 0 obj\n`); body(); put("\nendobj\n"); };
+  put("%PDF-1.4\n");
+  obj(1, () => put("<< /Type /Catalog /Pages 2 0 R >>"));
+  obj(2, () => put(`<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${3 + i * 3} 0 R`).join(" ")}] >>`));
+  pages.forEach((p, i) => {
+    const n = 3 + i * 3, W = p.w > p.h ? 842 : 595, H = p.w > p.h ? 595 : 842, k = Math.min((W - 20) / p.w, (H - 20) / p.h);
+    const w = p.w * k, h = p.h * k, cs = `q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${((W - w) / 2).toFixed(2)} ${((H - h) / 2).toFixed(2)} cm /I Do Q`;
+    obj(n, () => put(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /I ${n + 1} 0 R >> >> /Contents ${n + 2} 0 R >>`));
+    obj(n + 1, () => { put(`<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.data.length} >>\nstream\n`); put(p.data); put("\nendstream"); });
+    obj(n + 2, () => put(`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`));
+  });
+  const xref = len, N = 3 + pages.length * 3;
+  put(`xref\n0 ${N}\n0000000000 65535 f \n` + offs.slice(1).map((o) => String(o).padStart(10, "0") + " 00000 n \n").join(""));
+  put(`trailer\n<< /Size ${N} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  const out = new Uint8Array(len);
+  let at = 0;
+  for (const b of parts) { out.set(b, at); at += b.length; }
+  return out;
+}
+
+// ── reading the text ─────────────────────────────────────────────────────────
+let pdfjs: Promise<any> | null = null;
+function loadPdfjs(): Promise<any> {
+  const url = `${BASE}/pdf.min.mjs`;
+  pdfjs ??= import(/* webpackIgnore: true */ /* turbopackIgnore: true */ url).then((m: any) => {
+    m.GlobalWorkerOptions.workerSrc = `${BASE}/pdf.worker.min.mjs`;
+    return m;
+  }).catch((e: unknown) => { pdfjs = null; throw e; });
+  return pdfjs;
+}
+let tess: Promise<any> | null = null;
+function loadTess(): Promise<any> {
+  tess ??= new Promise<void>((res, rej) => {
+    if ((window as any).Tesseract) return res();
+    const s = document.createElement("script");
+    s.src = `${BASE}/tesseract.min.js`; s.onload = () => res(); s.onerror = () => rej(new Error("ocr load"));
+    document.head.appendChild(s);
+  }).then(() => (window as any).Tesseract.createWorker("heb", 1, { workerPath: `${BASE}/worker.min.js`, corePath: BASE, langPath: BASE, workerBlobURL: false }))
+    .catch((e) => { tess = null; throw e; });
+  return tess;
+}
+function turned(c: HTMLCanvasElement, deg: number): HTMLCanvasElement {
+  if (!deg) return c;
+  const o = document.createElement("canvas"), side = deg % 180 !== 0;
+  o.width = side ? c.height : c.width; o.height = side ? c.width : c.height;
+  const g = o.getContext("2d")!;
+  g.translate(o.width / 2, o.height / 2); g.rotate((deg * Math.PI) / 180); g.drawImage(c, -c.width / 2, -c.height / 2);
+  return o;
+}
+
+type Page = { text: string; canvas: () => Promise<HTMLCanvasElement> };
+const withTimeout = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+
+async function readPages(kind: CheckKind, pages: Page[], opt: { year: number | null; idNumber: string }): Promise<CheckResult> {
+  const typed = pages.map((p) => p.text).join("\n");
+  let best: CheckResult | null = null;
+  if (heKey(typed).length >= 40 || heKey([...typed].reverse().join("")).length >= 40) {
+    best = judge(kind, typed, { ...opt, digital: true });
+    if (best.ok) return best;
+  }
+  // a scan or a photo: read the picture; when it does not look right, try it turned
+  const w = await loadTess();
+  for (const deg of [0, 90, 270, 180]) {
+    let seen = ""; // each direction on its own: the wrong ones read as noise
+    for (const p of pages.slice(0, 2)) {
+      const { data } = await w.recognize(turned(await p.canvas(), deg));
+      seen += "\n" + data.text;
+      const r = judge(kind, seen, { ...opt, digital: false });
+      if (r.ok && !(best && best.reason.startsWith("הטופס נראה ריק"))) return r;
+      if (!best || best.reason.startsWith("לא ")) best = r;
+    }
+    if (best && !best.reason.startsWith("לא ")) break; // read well enough to know what it is
+  }
+  return best!;
+}
+
+/** any photos or one PDF → one PDF + is it the right document */
+export async function prepareAndCheck(kind: CheckKind, files: File[], opt: { year: number | null; idNumber: string }): Promise<{ file: File; check: CheckResult }> {
+  const isPdf = (f: File) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+  let bytes: Uint8Array, pages: Page[] = [], pdf: any = null;
+  if (files.some(isPdf)) {
+    if (files.length > 1) throw new Error("אפשר לבחור קובץ PDF אחד, או כמה תמונות. לא את שניהם יחד.");
+    if (files[0].size > MAX_BYTES) throw new Error("קובץ ה-PDF גדול מדי (עד 10MB).");
+    bytes = new Uint8Array(await files[0].arrayBuffer());
+    if (!new TextDecoder("latin1").decode(bytes.slice(0, 1024)).includes("%PDF-")) throw new Error("הקובץ הוא לא באמת PDF ולא ייפתח במשרד. לייצא מחדש כ-PDF או לצלם.");
+    let lib: any = null;
+    try { lib = await loadPdfjs(); } catch { /* an old phone: the office will check by eye */ }
+    if (lib) {
+      try { pdf = await withTimeout(lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise, 20000); }
+      catch (e: any) {
+        if (e?.name === "PasswordException") throw new Error("הקובץ נעול בסיסמה. לשמור אותו בלי סיסמה ולהעלות שוב.");
+        if (e?.name === "InvalidPDFException") throw new Error("קובץ ה-PDF פגום ולא נפתח. לייצא מחדש או לצלם.");
+      }
+    }
+    if (pdf) for (let i = 1; i <= Math.min(pdf.numPages, 3); i++) {
+      const pg = await pdf.getPage(i);
+      const t = (await pg.getTextContent()).items.map((x: any) => (x.str ?? "") + (x.hasEOL ? "\n" : " ")).join("");
+      const f = (await pg.getAnnotations()).map((a: any) => (typeof a.fieldValue === "string" ? a.fieldValue : "") + " " + (a.contentsObj?.str ?? "")).join(" ");
+      pages.push({ text: t + "\n" + f, canvas: async () => {
+        const v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: 1900 / Math.max(v0.width, v0.height) });
+        const c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
+        await pg.render({ canvasContext: c.getContext("2d")!, viewport: v, intent: "print" }).promise; // "print": also draws while the tab is in the background
+        return c;
+      } });
+    }
+  } else {
+    if (files.length > MAX_PAGES) throw new Error(`עד ${MAX_PAGES} תמונות בפעם אחת.`);
+    if (files.some((f) => !f.type.startsWith("image/") && !/\.(heic|heif)$/i.test(f.name))) throw new Error("רק תמונות או PDF.");
+    const jp: { data: Uint8Array; w: number; h: number }[] = [];
+    for (const f of files) {
+      const c = await imageToCanvas(f, 2200);
+      jp.push({ data: await jpeg(c), w: c.width, h: c.height });
+      pages.push({ text: "", canvas: async () => c });
+    }
+    bytes = pdfFromJpegs(jp);
+    if (bytes.length > MAX_BYTES) throw new Error("התמונות גדולות מדי יחד. לבחור פחות תמונות.");
+  }
+  const file = new File([bytes as BlobPart], "doc.pdf", { type: "application/pdf" });
+  const cant: CheckResult = { ok: false, reason: "לא הצלחנו לבדוק את הקובץ במכשיר הזה.", note: "הבדיקה האוטומטית לא רצה במכשיר של העובד/ת" };
+  let check = cant;
+  if (pages.length) { try { check = await withTimeout(readPages(kind, pages, opt), 90000); } catch (e) { console.warn("doc check:", e); } }
+  try { await pdf?.destroy(); } catch { /* nothing to free */ }
+  return { file, check };
+}

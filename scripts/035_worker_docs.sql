@@ -3,7 +3,7 @@
 --   We may NOT run our own electronic 101 (needs Tax Authority approval, 4 months ahead), so the official form
 --   is still downloaded, signed and uploaded — but every file is now REVIEWED by the office (approve / reject + reason).
 --   • worker_docs: one row per uploaded file (kind form101/id_card/discharge, tax_year for 101, status).
---   • bucket 'worker-docs' (private): <uid>/id_card|discharge/<ts>.<ext>; the 101 stays in 'forms101' (same path as settings).
+--   • bucket 'worker-docs' (private): <uid>/id_card|discharge|tax_coord/<ts>.pdf (everything is stored as PDF); the 101 stays in 'forms101' (same path as settings).
 --   • users.released_soldier: null = not answered yet.
 --   • from 15.12 the next year's 101 opens (renewal); from docs_cfg_().enforce_from (by EVENT date) a worker with missing/rejected docs is
 --     blocked (Tamuz 22.12): EVERY assignment to an event dated 1.1.2027 or later needs a 101 for that year, an ID photo,
@@ -25,8 +25,9 @@ create table if not exists public.worker_docs (
   kind text not null check (kind in ('form101', 'id_card', 'discharge', 'tax_coord')),
   tax_year int check (tax_year between 2020 and 2100),
   path text not null,
-  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'replaced', 'legacy')),
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'replaced', 'legacy', 'unverified')),
   reason text,
+  auto_note text,                          -- what the automatic check in the browser saw (shown to the office)
   created_at timestamptz not null default now(),
   reviewed_by uuid,
   reviewed_by_name text,
@@ -34,7 +35,7 @@ create table if not exists public.worker_docs (
   constraint worker_docs_year_ck check ((kind in ('form101', 'tax_coord')) = (tax_year is not null))
 );
 create index if not exists worker_docs_user_idx on public.worker_docs (user_id, kind, tax_year, created_at desc);
-create index if not exists worker_docs_pending_idx on public.worker_docs (created_at) where status = 'pending';
+create index if not exists worker_docs_pending_idx on public.worker_docs (created_at) where status in ('pending', 'unverified');
 alter table public.worker_docs enable row level security;
 drop policy if exists worker_docs_select on public.worker_docs;
 create policy worker_docs_select on public.worker_docs for select to authenticated
@@ -53,13 +54,13 @@ select u.id, 'form101', substring(u.form101_pdf_path from '^(?:form101/)?([0-9]{
 -- ── storage ──────────────────────────────────────────────────────────────────
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('worker-docs', 'worker-docs', false, 10 * 1024 * 1024,
-        array['image/jpeg','image/png','image/webp','image/heic','image/heif','application/pdf'])
+        array['application/pdf'])
 on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 
 drop policy if exists "worker_docs_insert_own" on storage.objects;
 create policy "worker_docs_insert_own" on storage.objects for insert to authenticated
   with check (bucket_id = 'worker-docs'
-          and name ~ '^[0-9a-f-]{36}/(id_card|discharge|tax_coord)/[0-9]{10,14}\.(jpg|jpeg|png|webp|heic|heif|pdf)$'
+          and name ~ '^[0-9a-f-]{36}/(id_card|discharge|tax_coord)/[0-9]{10,14}\.pdf$'
           and split_part(name, '/', 1) = auth.uid()::text);
 drop policy if exists "worker_docs_read_own_or_admin" on storage.objects;
 create policy "worker_docs_read_own_or_admin" on storage.objects for select to authenticated
@@ -165,7 +166,9 @@ begin
          tax_coord_year = public.docs_need_year_(make_date((public.docs_cfg_()->>'year')::int + 1, 1, 1)) where id = auth.uid();
 end; $$;
 
-create or replace function public.docs_submit(p_kind text, p_year int, p_path text)
+/** p_ok = the automatic check in the browser recognised the document. Not recognised → 'unverified': it does not count
+    (docs_missing_, docs_has101_) until the office opens it and approves. p_note = what the check saw, for the office. */
+create or replace function public.docs_submit(p_kind text, p_year int, p_path text, p_ok boolean, p_note text)
 returns uuid language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid(); c jsonb := public.docs_cfg_(); y int := (c->>'year')::int; idn text; rid uuid; bucket text;
 begin
@@ -189,7 +192,7 @@ begin
     end if;
     bucket := 'forms101';
   else
-    if p_path !~ ('^' || uid || '/' || p_kind || '/[0-9]{10,14}\.(jpg|jpeg|png|webp|heic|heif|pdf)$') then
+    if p_path !~ ('^' || uid || '/' || p_kind || '/[0-9]{10,14}\.pdf$') then
       raise exception 'forbidden: path' using errcode = '42501';
     end if;
     bucket := 'worker-docs';
@@ -198,8 +201,9 @@ begin
     raise exception 'file not uploaded' using errcode = '22023';
   end if;
   update public.worker_docs set status = 'replaced'
-   where user_id = uid and kind = p_kind and tax_year is not distinct from p_year and status in ('pending', 'rejected');
-  insert into public.worker_docs (user_id, kind, tax_year, path) values (uid, p_kind, p_year, p_path) returning id into rid;
+   where user_id = uid and kind = p_kind and tax_year is not distinct from p_year and status in ('pending', 'rejected', 'unverified');
+  insert into public.worker_docs (user_id, kind, tax_year, path, status, auto_note)
+  values (uid, p_kind, p_year, p_path, case when coalesce(p_ok, false) then 'pending' else 'unverified' end, left(nullif(trim(p_note), ''), 300)) returning id into rid;
   -- the existing screens (101 list, exceptions, Academy) keep reading users.form101_pdf_path: point it at the newest 101
   if p_kind = 'form101' and p_year >= y then
     update public.users set form101_pdf_path = p_path where id = uid;
@@ -221,13 +225,13 @@ returns jsonb language plpgsql stable security definer set search_path = public 
 begin
   perform public.docs_admin_();
   return coalesce((select jsonb_agg(jsonb_build_object(
-      'id', d.id, 'kind', d.kind, 'tax_year', d.tax_year, 'path', d.path, 'status', d.status, 'reason', d.reason,
+      'id', d.id, 'kind', d.kind, 'tax_year', d.tax_year, 'path', d.path, 'status', d.status, 'reason', d.reason, 'auto_note', d.auto_note,
       'created_at', d.created_at, 'reviewed_at', d.reviewed_at, 'reviewed_by_name', d.reviewed_by_name,
       'user_id', u.id, 'full_name', u.full_name, 'employee_number', u.employee_number, 'phone', u.phone,
       'id_number', u.id_number, 'released_soldier', u.released_soldier)
-      order by (d.status = 'pending') desc, d.created_at)
+      order by (d.status in ('pending', 'unverified')) desc, d.created_at)
     from public.worker_docs d join public.users u on u.id = d.user_id
-    where d.status = 'pending' or (d.status in ('approved', 'rejected') and d.reviewed_at > now() - interval '7 days')), '[]'::jsonb);
+    where d.status in ('pending', 'unverified') or (d.status in ('approved', 'rejected') and d.reviewed_at > now() - interval '7 days')), '[]'::jsonb);
 end; $$;
 
 create or replace function public.docs_admin_decide(p_id uuid, p_approve boolean, p_reason text)
@@ -238,7 +242,7 @@ begin
   if not coalesce(p_approve, false) and coalesce(trim(p_reason), '') = '' then raise exception 'reason required' using errcode = '22023'; end if;
   select * into d from public.worker_docs where id = p_id for update;
   if d.id is null then raise exception 'not found' using errcode = '22023'; end if;
-  if d.status <> 'pending' then raise exception 'not pending' using errcode = '22023'; end if;
+  if d.status not in ('pending', 'unverified') then raise exception 'not pending' using errcode = '22023'; end if;
   select coalesce(nullif(full_name, ''), email) into nm from public.users where id = auth.uid();
   update public.worker_docs set status = case when p_approve then 'approved' else 'rejected' end,
          reason = nullif(trim(p_reason), ''), reviewed_by = auth.uid(), reviewed_by_name = nm, reviewed_at = now()
@@ -276,10 +280,10 @@ begin
 end; $$;
 
 revoke all on function public.docs_latest_(uuid, text, int), public.docs_missing_(uuid, int), public.docs_blocked_(uuid, date), public.docs_need_year_(date) from public, anon, authenticated;
-revoke all on function public.docs_status(), public.docs_set_soldier(boolean), public.docs_set_tax_coord(boolean), public.docs_submit(text, int, text),
+revoke all on function public.docs_status(), public.docs_set_soldier(boolean), public.docs_set_tax_coord(boolean), public.docs_submit(text, int, text, boolean, text),
   public.docs_admin_(), public.docs_admin_queue(), public.docs_admin_decide(uuid, boolean, text), public.docs_admin_year(int),
   public.docs_admin_path(uuid) from public, anon;
-grant execute on function public.docs_status(), public.docs_set_soldier(boolean), public.docs_set_tax_coord(boolean), public.docs_submit(text, int, text),
+grant execute on function public.docs_status(), public.docs_set_soldier(boolean), public.docs_set_tax_coord(boolean), public.docs_submit(text, int, text, boolean, text),
   public.docs_admin_queue(), public.docs_admin_decide(uuid, boolean, text), public.docs_admin_year(int),
   public.docs_admin_path(uuid) to authenticated;
 

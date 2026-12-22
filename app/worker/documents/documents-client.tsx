@@ -2,6 +2,8 @@
 
 // 📄 08.12 (Tamuz): the worker's documents. Form 101 = the OFFICIAL form (we may not run our own digital 101 without
 // Tax Authority approval): download → fill + sign → upload PDF. ID photo once; discharge certificate for released soldiers.
+// 22.12 (Tamuz): every file becomes one PDF and is checked in the browser (lib/docs/check.ts): is it really that document?
+// Not recognised → choose another file, or send it to the office; until they approve it does not count.
 // Every file waits for the office's review; a rejected file shows the reason and asks for a new upload.
 import { useEffect, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -11,32 +13,12 @@ import {
   docsSetSoldierAction, docsSetTaxCoordAction, docsStatusAction, docsSubmitAction, FORM101_URL, KIND_LABEL, STATUS_LABEL,
   type DocKind, type DocsStatus, type MyDoc,
 } from "@/lib/docs/actions";
+import { prepareAndCheck, type CheckResult } from "@/lib/docs/check";
 
-const MAX = 10 * 1024 * 1024;
+const ACCEPT = "image/*,application/pdf";
+type Doubt = { key: string; kind: DocKind; year: number | null; file: File; check: CheckResult };
+
 const fmt = (iso: string) => new Date(iso).toLocaleDateString("he-IL", { day: "numeric", month: "numeric", year: "2-digit" });
-
-/** a phone photo is 3–8MB: shrink it in the browser (max 2000px, JPEG) so it uploads fast and stays readable */
-async function prepareImage(file: File): Promise<File> {
-  if (file.type === "application/pdf") {
-    if (file.size > MAX) throw new Error("קובץ ה-PDF גדול מדי (עד 10MB).");
-    return file;
-  }
-  if (!file.type.startsWith("image/") && !/\.(heic|heif)$/i.test(file.name)) throw new Error("רק תמונה או PDF.");
-  try {
-    const bmp = await createImageBitmap(file);
-    const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
-    const c = document.createElement("canvas");
-    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
-    c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
-    const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/jpeg", 0.85));
-    if (blob && blob.size < file.size) return new File([blob], "doc.jpg", { type: "image/jpeg" });
-  } catch { /* e.g. HEIC on a computer → the original, if small enough */ }
-  if (file.size > MAX) throw new Error("התמונה גדולה מדי. לצלם שוב.");
-  return file;
-}
-const extOf = (f: File) =>
-  f.type === "application/pdf" ? "pdf" : f.type === "image/png" ? "png" : f.type === "image/webp" ? "webp"
-    : /heif/.test(f.type) || /\.heif$/i.test(f.name) ? "heif" : /heic/.test(f.type) || /\.heic$/i.test(f.name) ? "heic" : "jpg";
 
 function latest(docs: MyDoc[], kind: DocKind, year: number | null): MyDoc | null {
   return docs.find((d) => d.kind === kind && (d.tax_year ?? null) === year) ?? null; // docs come newest first
@@ -60,6 +42,8 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [step, setStep] = useState("");
+  const [doubt, setDoubt] = useState<Doubt | null>(null);
 
   const load = async () => {
     setErr("");
@@ -67,31 +51,47 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
   };
   useEffect(() => { load(); }, []);
 
-  const upload = async (kind: DocKind, year: number | null, file: File | undefined) => {
-    if (!file) return;
+  const pick = async (kind: DocKind, year: number | null, files: File[]) => {
+    if (!files.length) return;
     const key = kind + (year ?? "");
-    setBusy(key); setErr(""); setMsg("");
+    setBusy(key); setStep("בודקים את הקובץ… (עד דקה)"); setErr(""); setMsg(""); setDoubt(null);
     try {
-      const supabase = createClient();
-      let bucket: string, path: string, f: File;
-      if (kind === "form101") {
-        if (file.type !== "application/pdf") throw new Error("טופס 101: רק קובץ PDF (סריקה של הטופס החתום).");
-        if (file.size > MAX) throw new Error("קובץ ה-PDF גדול מדי (עד 10MB).");
-        if (idNumber.length !== 9) throw new Error("חסר מספר תעודת זהות בפרופיל. לעדכן בפרופיל ואז להעלות.");
-        const n = new Date();
-        const dmy = `${String(n.getDate()).padStart(2, "0")}-${String(n.getMonth() + 1).padStart(2, "0")}-${n.getFullYear()}`;
-        bucket = "forms101"; path = `${year}/${idNumber}_${dmy}_${Date.now()}/form101.pdf`; f = file;
-      } else {
-        f = await prepareImage(file);
-        bucket = "worker-docs"; path = `${userId}/${kind}/${Date.now()}.${extOf(f)}`;
-      }
-      const { error } = await supabase.storage.from(bucket).upload(path, f, { upsert: false, contentType: f.type || undefined });
-      if (error) throw new Error("ההעלאה נכשלה: " + error.message);
-      setSt(await docsSubmitAction(kind, year, path));
-      setMsg(`✅ ${KIND_LABEL[kind]}${year ? " " + year : ""} הועלה. המשרד יבדוק ויעדכן.`);
-    } catch (e: any) { setErr(e.message); }
-    finally { setBusy(null); }
+      if (kind === "form101" && idNumber.length !== 9) throw new Error("חסר מספר תעודת זהות בפרופיל. לעדכן בפרופיל ואז להעלות.");
+      const { file, check } = await prepareAndCheck(kind, files, { year, idNumber });
+      if (check.ok) await send(kind, year, file, check);
+      else setDoubt({ key, kind, year, file, check });
+    } catch (e: any) { setErr(e.message); window.scrollTo({ top: 0, behavior: "smooth" }); }
+    finally { setBusy(null); setStep(""); }
   };
+  const send = async (kind: DocKind, year: number | null, file: File, check: CheckResult) => {
+    setStep("מעלה…");
+    let bucket = "worker-docs", path = `${userId}/${kind}/${Date.now()}.pdf`;
+    if (kind === "form101") {
+      const n = new Date();
+      const dmy = `${String(n.getDate()).padStart(2, "0")}-${String(n.getMonth() + 1).padStart(2, "0")}-${n.getFullYear()}`;
+      bucket = "forms101"; path = `${year}/${idNumber}_${dmy}_${Date.now()}/form101.pdf`;
+    }
+    const { error } = await createClient().storage.from(bucket).upload(path, file, { upsert: false, contentType: "application/pdf" });
+    if (error) throw new Error("ההעלאה נכשלה: " + error.message);
+    setSt(await docsSubmitAction(kind, year, path, check.ok, check.note));
+    setDoubt(null);
+    const what = `${KIND_LABEL[kind]}${year ? " " + year : ""}`;
+    setMsg(check.ok ? `✅ ${what} הועלה וזוהה. המשרד יבדוק ויעדכן.` : `🟠 ${what} נשלח למשרד. הוא ייחשב רק אחרי שהמשרד יאשר אותו.`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const sendAnyway = async () => {
+    if (!doubt) return;
+    setBusy(doubt.key); setErr(""); setMsg("");
+    try { await send(doubt.kind, doubt.year, doubt.file, doubt.check); } catch (e: any) { setErr(e.message); }
+    finally { setBusy(null); setStep(""); }
+  };
+  const doubtBox = (key: string) => doubt?.key !== key ? null : (
+    <div className="alert alert-warning mt-2 mb-0">
+      <div className="fw-semibold">🟠 הקובץ עוד לא הועלה. {doubt.check.reason}</div>
+      <div className="small my-2">הכי מהיר: לבחור קובץ אחר בכפתור למעלה. אם זה באמת המסמך הנכון, אפשר לשלוח אותו לבדיקת המשרד, והוא ייחשב רק אחרי שיאשרו אותו.</div>
+      <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={sendAnyway}>{busy === key ? "שולח…" : "זה המסמך הנכון, לשלוח למשרד"}</Button>
+    </div>
+  );
 
   const setTax = async (v: boolean) => {
     setBusy("tax"); setErr("");
@@ -110,10 +110,10 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
   return (
     <div className="container py-4" dir="rtl" style={{ maxWidth: 720 }}>
       <h2 className="mb-1">📄 המסמכים שלי</h2>
-      <p className="text-muted mb-3">{name ? `${name}, ` : ""}כל מסמך נבדק במשרד. אם משהו לא תקין, נכתוב לך מה לתקן.</p>
+      <p className="text-muted mb-3">{name ? `${name}, ` : ""}כל קובץ נבדק אוטומטית בזמן ההעלאה ואז במשרד. אם משהו לא תקין, נכתוב לך מה לתקן.</p>
 
       {st.blocked ? (
-        <div className="alert alert-danger">⛔ חסרים מסמכים לשנת {st.tax_year}. בלעדיהם אי אפשר לבקש שיבוץ או להשתבץ לאירועים מ-{st.enforce_from.split("-").reverse().map(Number).join(".")}. מספיק להעלות, לא צריך לחכות לאישור.</div>
+        <div className="alert alert-danger">⛔ חסרים מסמכים לשנת {st.tax_year}. בלעדיהם אי אפשר לבקש שיבוץ או להשתבץ לאירועים מ-{st.enforce_from.split("-").reverse().map(Number).join(".")}. קובץ שהועלה וזוהה נחשב מיד, לא צריך לחכות לאישור.</div>
       ) : done ? (
         <div className="alert alert-success">✅ כל המסמכים הועלו. תודה!</div>
       ) : (
@@ -136,14 +136,14 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
                 <ol className="small mt-2 mb-2">
                   <li>להוריד את הטופס הרשמי מאתר רשות המסים: <a href={FORM101_URL} target="_blank" rel="noreferrer">טופס 101 ↗</a></li>
                   <li>למלא <b>את כל הסעיפים</b> (כולל ילדים, הכנסות אחרות ונקודות זיכוי) ולחתום.</li>
-                  <li>לסרוק או לצלם לקובץ PDF אחד ולהעלות כאן.</li>
+                  <li>להעלות כאן: קובץ PDF אחד, או צילום ברור של כל העמודים (אפשר לבחור כמה תמונות יחד).</li>
                 </ol>
-                <FilePick accept="application/pdf" label={`📤 העלאת טופס 101 לשנת ${y} (PDF)`} busy={busy === "form101" + y}
-                  onPick={(f) => upload("form101", y, f)} />
+                <FilePick accept={ACCEPT} label={`📤 העלאת טופס 101 לשנת ${y} `} busy={busy === "form101" + y} step={step} off={busy !== null}
+                  onPick={(f) => pick("form101", y, f)} />{doubtBox("form101" + y)}
                 <div className="small text-muted mt-1">הטופס מתחלף כל שנה: ב-1 בינואר צריך למלא טופס חדש לשנה החדשה.</div>
               </>
             ) : d && d.status !== "approved" ? (
-              <FilePick accept="application/pdf" label="📤 להחליף קובץ" small busy={busy === "form101" + y} onPick={(f) => upload("form101", y, f)} />
+              <><FilePick accept={ACCEPT} label="📤 להחליף קובץ" small busy={busy === "form101" + y} step={step} off={busy !== null} onPick={(f) => pick("form101", y, f)} />{doubtBox("form101" + y)}</>
             ) : null}
           </Card>
         );
@@ -160,9 +160,9 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
             </div>
             {needs || (d && d.status !== "approved") ? (
               <>
-                <div className="small mt-2 mb-2">צילום ברור של תעודת הזהות (שני הצדדים בתעודה חכמה), כולל <b>הספח</b>. תמונה או PDF.</div>
-                <FilePick accept="image/*,application/pdf" label="📷 העלאת צילום תעודת זהות" busy={busy === "id_card"}
-                  small={!needs} onPick={(f) => upload("id_card", null, f)} />
+                <div className="small mt-2 mb-2">צילום ברור של תעודת הזהות (שני הצדדים בתעודה חכמה), כולל <b>הספח</b>. אפשר לבחור כמה תמונות יחד, או PDF אחד.</div>
+                <FilePick accept={ACCEPT} label="📷 העלאת צילום תעודת זהות" busy={busy === "id_card"} step={step} off={busy !== null}
+                  small={!needs} onPick={(f) => pick("id_card", null, f)} />{doubtBox("id_card")}
               </>
             ) : null}
           </Card>
@@ -187,8 +187,8 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
                   <StatusLine doc={d} />
                 </div>
                 {!d || d.status !== "approved" ? (
-                  <FilePick accept="image/*,application/pdf" label={`📤 העלאת אישור תיאום מס ${st.tax_year}`} busy={busy === "tax_coord" + st.tax_year}
-                    small={!!d && d.status === "pending"} onPick={(f) => upload("tax_coord", st.tax_year, f)} />
+                  <><FilePick accept={ACCEPT} label={`📤 העלאת אישור תיאום מס ${st.tax_year}`} busy={busy === "tax_coord" + st.tax_year} step={step} off={busy !== null}
+                    small={!!d && d.status === "pending"} onPick={(f) => pick("tax_coord", st.tax_year, f)} />{doubtBox("tax_coord" + st.tax_year)}</>
                 ) : null}
               </div>
             ) : null}
@@ -214,8 +214,8 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
                   <StatusLine doc={d} />
                 </div>
                 {!d || d.status !== "approved" ? (
-                  <FilePick accept="image/*,application/pdf" label="📤 העלאת תעודת שחרור" busy={busy === "discharge"}
-                    small={!!d && d.status === "pending"} onPick={(f) => upload("discharge", null, f)} />
+                  <><FilePick accept={ACCEPT} label="📤 העלאת תעודת שחרור" busy={busy === "discharge"} step={step} off={busy !== null}
+                    small={!!d && d.status === "pending"} onPick={(f) => pick("discharge", null, f)} />{doubtBox("discharge")}</>
                 ) : null}
               </div>
             ) : null}
@@ -226,14 +226,14 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
   );
 }
 
-function FilePick({ accept, label, busy, small, onPick }: { accept: string; label: string; busy: boolean; small?: boolean; onPick: (f: File | undefined) => void }) {
+function FilePick({ accept, label, busy, step, off, small, onPick }: { accept: string; label: string; busy: boolean; step: string; off: boolean; small?: boolean; onPick: (f: File[]) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <>
-      <input ref={ref} type="file" accept={accept} className="d-none"
-        onChange={(e) => { onPick(e.target.files?.[0]); e.target.value = ""; }} />
-      <Button type="button" variant={small ? "outline" : "default"} size={small ? "sm" : "default"} disabled={busy} onClick={() => ref.current?.click()}>
-        {busy ? "מעלה…" : label}
+      <input ref={ref} type="file" accept={accept} multiple className="d-none"
+        onChange={(e) => { onPick(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+      <Button type="button" variant={small ? "outline" : "default"} size={small ? "sm" : "default"} disabled={off} onClick={() => ref.current?.click()}>
+        {busy ? step || "מעלה…" : label}
       </Button>
     </>
   );

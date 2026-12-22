@@ -6,14 +6,14 @@ import { createClient } from "@/lib/supabase/server";
 import { sendEmail } from "@/lib/email/mailer";
 
 export type DocKind = "form101" | "id_card" | "discharge" | "tax_coord";
-export type DocStatus = "pending" | "approved" | "rejected" | "replaced" | "legacy";
+export type DocStatus = "pending" | "unverified" | "approved" | "rejected" | "replaced" | "legacy";
 export type MyDoc = { id: string; kind: DocKind; tax_year: number | null; status: DocStatus; reason: string | null; created_at: string; reviewed_at: string | null };
 export type DocsStatus = {
   year: number; renew_year: number | null; tax_year: number; tax_coord: boolean | null; enforce_from: string; has_id_number: boolean; released_soldier: boolean | null;
   missing: string[]; blocked: boolean; urge: boolean; docs: MyDoc[];
 };
 export type QueueDoc = {
-  id: string; kind: DocKind; tax_year: number | null; path: string; status: DocStatus; reason: string | null; created_at: string;
+  id: string; kind: DocKind; tax_year: number | null; path: string; status: DocStatus; reason: string | null; auto_note: string | null; created_at: string;
   reviewed_at: string | null; reviewed_by_name: string | null; user_id: string; full_name: string; employee_number: number | null;
   phone: string | null; id_number: string | null; released_soldier: boolean | null;
 };
@@ -65,8 +65,8 @@ async function docsSetTaxCoordAction_(value: boolean): Promise<DocsStatus> {
   return docsStatusAction_();
 }
 /** the file is already in storage (uploaded from the browser): register it for review */
-async function docsSubmitAction_(kind: DocKind, year: number | null, path: string): Promise<DocsStatus> {
-  await rpc("docs_submit", { p_kind: kind, p_year: year, p_path: path });
+async function docsSubmitAction_(kind: DocKind, year: number | null, path: string, ok: boolean, note: string): Promise<DocsStatus> {
+  await rpc("docs_submit", { p_kind: kind, p_year: year, p_path: path, p_ok: ok, p_note: note });
   // 08.12 (Tamuz): no mail per upload — the office sees the queue in /admin/documents
   return docsStatusAction_();
 }

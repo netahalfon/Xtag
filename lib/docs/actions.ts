@@ -12,7 +12,7 @@ async function unwrap<T>(p: Promise<T | ActErr>): Promise<T> {
 
 export const KIND_LABEL: Record<DocKind, string> = { form101: "טופס 101", id_card: "צילום תעודת זהות", discharge: "תעודת שחרור", tax_coord: "אישור תיאום מס" };
 export const STATUS_LABEL: Record<DocStatus, string> = {
-  pending: "⏳ ממתין לבדיקה", approved: "✅ אושר", rejected: "❌ נדחה", replaced: "הוחלף", legacy: "📁 קובץ ישן (לא נבדק)",
+  pending: "⏳ ממתין לבדיקה", unverified: "🟠 לא זוהה, ממתין לאישור המשרד", approved: "✅ אושר", rejected: "❌ נדחה", replaced: "הוחלף", legacy: "📁 קובץ ישן (לא נבדק)",
 };
 /** the official blank form (Tax Authority) */
 export const FORM101_URL = "https://www.gov.il/he/service/itc101";
