@@ -1,0 +1,27 @@
+// 08.12: the client-facing documents actions — each server action returns its error; here it is thrown again (Hebrew text).
+import * as S from "./server-actions";
+export type { DocKind, DocStatus, MyDoc, DocsStatus, QueueDoc, YearRow } from "./server-actions";
+import type { DocKind, DocStatus } from "./server-actions";
+
+type ActErr = { __error: string };
+async function unwrap<T>(p: Promise<T | ActErr>): Promise<T> {
+  const r = await p;
+  if (r && typeof r === "object" && "__error" in (r as any)) throw new Error((r as any).__error);
+  return r as T;
+}
+
+export const KIND_LABEL: Record<DocKind, string> = { form101: "טופס 101", id_card: "צילום תעודת זהות", discharge: "תעודת שחרור", tax_coord: "אישור תיאום מס" };
+export const STATUS_LABEL: Record<DocStatus, string> = {
+  pending: "⏳ ממתין לבדיקה", approved: "✅ אושר", rejected: "❌ נדחה", replaced: "הוחלף", legacy: "📁 קובץ ישן (לא נבדק)",
+};
+/** the official blank form (Tax Authority) */
+export const FORM101_URL = "https://www.gov.il/he/service/itc101";
+
+export const docsStatusAction = () => unwrap(S.docsStatusAction());
+export const docsSetSoldierAction = (...a: Parameters<typeof S.docsSetSoldierAction>) => unwrap(S.docsSetSoldierAction(...a));
+export const docsSetTaxCoordAction = (...a: Parameters<typeof S.docsSetTaxCoordAction>) => unwrap(S.docsSetTaxCoordAction(...a));
+export const docsSubmitAction = (...a: Parameters<typeof S.docsSubmitAction>) => unwrap(S.docsSubmitAction(...a));
+export const docsQueueAction = () => unwrap(S.docsQueueAction());
+export const docsYearAction = (...a: Parameters<typeof S.docsYearAction>) => unwrap(S.docsYearAction(...a));
+export const docsUrlAction = (...a: Parameters<typeof S.docsUrlAction>) => unwrap(S.docsUrlAction(...a));
+export const docsDecideAction = (...a: Parameters<typeof S.docsDecideAction>) => unwrap(S.docsDecideAction(...a));

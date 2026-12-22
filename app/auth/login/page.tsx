@@ -75,6 +75,14 @@ export default function LoginPage() {
           redirectPath = "/";
       }
 
+      // 📄 08.12: a new worker / the yearly 101 renewal / missing docs → the documents page first (admins only see the strip)
+      if (userRole !== "admin") {
+        try {
+          const { data: ds } = await supabase.rpc("docs_status");
+          if (ds?.urge || ds?.blocked) redirectPath = "/worker/documents";
+        } catch { /* never block the login */ }
+      }
+
       // 📱 back to where the user was going (only our own paths)
       const next = new URLSearchParams(window.location.search).get("next");
       // parsed by the browser itself, so tricks like "/\evil.com" or "/%09/evil.com" can't leave the site (review 07.12 #2)

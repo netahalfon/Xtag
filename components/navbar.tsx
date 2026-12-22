@@ -13,6 +13,7 @@ const navItemsWorker = [
   { name: "המשכורת שלי", href: "/worker/my-salary" },
   { name: "פניות", href: "/worker/inquiries" },
   { name: "פרופיל", href: "/worker/settings" },
+  { name: "📄 המסמכים שלי", href: "/worker/documents" },
 ];
 
 const navItemsManager = [
@@ -29,6 +30,7 @@ const navItemsAdmin = [
   { name: "משמרות", href: "/admin/all-shifts" },
   { name: "עובדים", href: "/admin/all-workers" },
   { name: "ניהול פניות", href: "/admin/inquiries" },
+  { name: "📄 מסמכי עובדים", href: "/admin/documents" },
   { name: "טפסי 101", href: "/admin/forms101" },
   { name: "משכורות", href: "/admin/payroll" },
   { name: "🚨 חריגים", href: "/admin/exceptions" },
@@ -86,6 +88,8 @@ export function Navbar() {
   const [user, setUser] = useState<any>(null);
   const [role, setRole] = useState<Role>(null);
   const [canBook, setCanBook] = useState(false);
+  // 📄 08.12: missing/rejected documents (101 per year, ID, discharge) → a strip under the menu
+  const [docs, setDocs] = useState<{ urge: boolean; blocked: boolean; tax_year: number } | null>(null);
   const mgrItems = canBook ? [bookingItem, ...managerExtra] : managerExtra;
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -101,6 +105,12 @@ export function Navbar() {
   const closeMenu = () => setMenuOpen(false);
 
   useEffect(() => { setMenuOpen(false); }, [pathname]);
+  // re-read on every page change: an upload on /worker/documents clears the strip right away
+  useEffect(() => {
+    if (!user) return;
+    createClient().rpc("docs_status").then(({ data: ds }) =>
+      setDocs(ds ? { urge: !!ds.urge, blocked: !!ds.blocked, tax_year: ds.tax_year } : null));
+  }, [user, pathname]);
   useEffect(() => {
     if (!menuOpen) return;
     const prev = document.body.style.overflow;
@@ -139,6 +149,7 @@ export function Navbar() {
       if (!user) {
         setRole(null);
         setCanBook(false);
+        setDocs(null);
         return;
       }
 
@@ -269,6 +280,16 @@ export function Navbar() {
           </div>
         )}
       </div>
+
+      {user && docs && (docs.urge || docs.blocked) && pathname !== "/worker/documents" ? (
+        <Link href="/worker/documents" dir="rtl"
+          className={cn("block px-4 py-2 text-center text-sm font-medium no-underline",
+            docs.blocked ? "bg-red-600 text-white" : "bg-amber-100 text-amber-900")}>
+          {docs.blocked
+            ? `⛔ חסרים מסמכים לשנת ${docs.tax_year}. בלעדיהם אי אפשר להשתבץ לאירועים מ-1.1.2027. להשלמה ←`
+            : "📄 חסר טופס 101 לשנה הנוכחית. להשלמה ←"}
+        </Link>
+      ) : null}
 
       {showLogoutModal && (
         <LogoutModal

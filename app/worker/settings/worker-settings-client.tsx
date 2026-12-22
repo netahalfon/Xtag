@@ -2,7 +2,7 @@
 
 import type React from "react";
 import { useState, useTransition } from "react";
-import { updateWorkerProfile, uploadForm101 } from "./actions";
+import { updateWorkerProfile } from "./actions";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -93,35 +93,9 @@ export default function WorkerSettingsClient({
     useState<WorkerProfile>(normalizedInitial);
   const [isPending, startTransition] = useTransition();
 
-  const [uploadingFile, setUploadingFile] = useState(false);
 
   const handleInputChange = (field: keyof WorkerProfile, value: string) => {
     setEditedData((prev) => ({ ...prev, [field]: value }));
-  };
-
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.type !== "application/pdf") {
-      alert("אנא העלה קובץ PDF");
-      return;
-    }
-
-    setUploadingFile(true);
-
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("id_number", userData.id_number);
-      const res = await uploadForm101(fd);
-      setUserData((prev) => ({ ...prev, form101_pdf_path: res.filePath }));
-      setEditedData((prev) => ({ ...prev, form101_pdf_path: res.filePath }));
-    } catch (err: any) {
-      alert(err?.message ?? "שגיאה בהעלאה");
-    } finally {
-      setUploadingFile(false);
-    }
   };
 
   const handleSave = () => {
@@ -452,48 +426,18 @@ export default function WorkerSettingsClient({
           </CardHeader>
 
           <CardContent className="pt-2 space-y-8">
+            {/* 📄 08.12 (Tamuz): 101 per year, ID photo and discharge certificate live on one page, each checked by the office */}
             <div>
               <a
-                href="https://tofes101.co.il/fill-form-101/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center rounded-md bg-orange-100 px-4 py-2 text-sm font-medium text-orange-700 hover:bg-orange-200 transition"
+                href="/worker/documents"
+                className="inline-flex items-center justify-center rounded-md bg-orange-500 px-4 py-2 text-sm font-medium text-white hover:bg-orange-600 transition no-underline"
               >
-                מילוי טופס 101
+                📄 טופס 101, תעודת זהות ותעודת שחרור ←
               </a>
-            </div>
-
-            <div>
-              <div className="mt-1.5 space-y-2">
-                <div className="flex items-center gap-2">
-                  <Badge
-                    className={
-                      currentData.form101_pdf_path
-                        ? "bg-orange-100 text-orange-700"
-                        : "bg-gray-100 text-gray-600"
-                    }
-                  >
-                    {currentData.form101_pdf_path ? "הועלה" : "לא הועלה"}
-                  </Badge>
-
-                  {currentData.form101_pdf_path && (
-                    <span className="text-sm text-gray-600">
-                      {currentData.form101_pdf_path}
-                    </span>
-                  )}
-                </div>
-
-                <Input
-                  type="file"
-                  accept="application/pdf"
-                  onChange={handleFileUpload}
-                  disabled={uploadingFile}
-                  className="cursor-pointer file:mr-4 file:px-4 file:py-2 file:rounded-md file:border-0 file:text-sm file:font-medium file:bg-orange-500 file:text-white hover:file:bg-orange-600 file:cursor-pointer"
-                />
-                {uploadingFile && (
-                  <p className="text-sm text-orange-600 mt-1">מעלה...</p>
-                )}
-              </div>
+              <p className="text-sm text-gray-600 mt-2">
+                {currentData.form101_pdf_path ? "יש טופס 101 בתיק. " : "עוד לא הועלה טופס 101. "}
+                ההעלאות והסטטוס של כל מסמך נמצאים בעמוד &quot;המסמכים שלי&quot;.
+              </p>
             </div>
           </CardContent>
         </Card>

@@ -1,0 +1,171 @@
+"use client";
+
+// 📄 08.12 (Tamuz): the office's side of worker documents.
+//   🔎 לבדיקה — every uploaded file waits here: open it, approve, or reject with a reason (the worker gets one mail).
+//   📅 שנה — who has a 101 for the year (+ ID + discharge), active workers first; copy the missing list for WhatsApp.
+import { useEffect, useMemo, useState } from "react";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  docsDecideAction, docsQueueAction, docsUrlAction, docsYearAction, KIND_LABEL, STATUS_LABEL,
+  type DocStatus, type QueueDoc, type YearRow,
+} from "@/lib/docs/actions";
+
+const fmt = (iso: string) => new Date(iso).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+const REASONS = ["הקובץ הוא לא טופס 101", "הטופס לא חתום", "חסרים סעיפים בטופס", "טופס של שנה אחרת", "התמונה לא ברורה", "חסר ספח", "זה לא המסמך הנכון"];
+const OK: (DocStatus | null)[] = ["approved", "pending", "legacy"];
+const chip = (s: DocStatus | null) =>
+  s === "approved" ? "✅" : s === "pending" ? "⏳" : s === "legacy" ? "📁" : s === "rejected" ? "❌" : "⛔";
+
+export default function AdminDocsClient() {
+  const now = new Date();
+  const years = now.getMonth() === 11 ? [now.getFullYear() + 1, now.getFullYear()] : [now.getFullYear()];
+  const [tab, setTab] = useState<"queue" | "year">("queue");
+  const [queue, setQueue] = useState<QueueDoc[] | null>(null);
+  const [year, setYear] = useState(years[0]);
+  const [rows, setRows] = useState<YearRow[] | null>(null);
+  const [activeOnly, setActiveOnly] = useState(true);
+  const [q, setQ] = useState("");
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [reason, setReason] = useState<Record<string, string>>({});
+
+  const loadQueue = async () => {
+    try { setQueue(await docsQueueAction()); } catch (e: any) { setErr(e.message); setQueue([]); }
+  };
+  const loadYear = async (y: number) => {
+    setRows(null);
+    try { setRows(await docsYearAction(y)); } catch (e: any) { setErr(e.message); setRows([]); }
+  };
+  useEffect(() => { loadQueue(); }, []);
+  useEffect(() => { if (tab === "year") loadYear(year); }, [tab, year]);
+
+  const pending = (queue ?? []).filter((d) => d.status === "pending");
+  const recent = (queue ?? []).filter((d) => d.status !== "pending");
+
+  const open = async (d: QueueDoc) => {
+    const w = window.open("", "_blank"); // opened now, or the browser blocks the pop-up after the await
+    try { const url = await docsUrlAction(d.id); if (w) w.location.href = url; else window.location.href = url; }
+    catch (e: any) { w?.close(); setErr(e.message); }
+  };
+  const decide = async (d: QueueDoc, approve: boolean) => {
+    const why = (reason[d.id] || "").trim();
+    if (!approve && why.length < 2) { setErr("לדחייה צריך לבחור או לכתוב סיבה (העובד/ת יקבל/תקבל אותה במייל)."); return; }
+    setBusy(true); setErr(""); setMsg("");
+    try {
+      setQueue(await docsDecideAction(d.id, approve, why));
+      setMsg(approve ? `✅ אושר: ${d.full_name} · ${KIND_LABEL[d.kind]}` : `❌ נדחה ונשלח מייל: ${d.full_name}`);
+    } catch (e: any) { setErr(e.message); loadQueue(); } finally { setBusy(false); }
+  };
+
+  const cutoff = useMemo(() => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toISOString().slice(0, 10); }, []);
+  const view = useMemo(() => (rows ?? [])
+    .filter((r) => !activeOnly || (r.last_shift && r.last_shift >= cutoff))
+    .filter((r) => !q.trim() || (r.full_name || "").includes(q.trim()) || String(r.employee_number ?? "").includes(q.trim()))
+    .sort((a, b) => Number(OK.includes(a.form101)) - Number(OK.includes(b.form101)) || (a.full_name || "").localeCompare(b.full_name || "", "he")),
+  [rows, activeOnly, q, cutoff]);
+  const missing101 = view.filter((r) => !OK.includes(r.form101));
+  const count = (s: DocStatus | null) => view.filter((r) => r.form101 === s).length;
+  const copyMissing = async () => {
+    const txt = missing101.map((r) => `${r.full_name}${r.phone ? " " + r.phone : ""}`).join("\n");
+    try { await navigator.clipboard.writeText(txt); setMsg(`📋 הועתקו ${missing101.length} שמות וטלפונים`); } catch { setErr("ההעתקה נכשלה"); }
+  };
+
+  return (
+    <div className="container py-4" dir="rtl" style={{ maxWidth: 1000 }}>
+      <h2 className="mb-1">📄 מסמכי עובדים</h2>
+      <p className="text-muted mb-3">טופס 101 (הטופס הרשמי, חתום) לכל שנה · צילום תעודת זהות · תיאום מס ותעודת שחרור למי שצריך. כל קובץ נבדק כאן.</p>
+      <div className="d-flex gap-2 mb-3">
+        <Button variant={tab === "queue" ? "default" : "outline"} onClick={() => setTab("queue")}>🔎 לבדיקה ({pending.length})</Button>
+        <Button variant={tab === "year" ? "default" : "outline"} onClick={() => setTab("year")}>📅 מצב לפי שנה</Button>
+      </div>
+      {err ? <div className="alert alert-danger">{err}</div> : null}
+      {msg ? <div className="alert alert-success">{msg}</div> : null}
+
+      {tab === "queue" ? (
+        <>
+          {queue === null ? "טוען…" : pending.length === 0 ? <div className="alert alert-light">אין מסמכים שממתינים לבדיקה 👌</div> : null}
+          {pending.map((d) => (
+            <Card key={d.id} className="p-3 mb-2">
+              <div className="d-flex justify-content-between flex-wrap gap-2">
+                <div>
+                  <div className="fw-semibold">{d.full_name} {d.employee_number ? <span className="text-muted">#{d.employee_number}</span> : null}</div>
+                  <div>{KIND_LABEL[d.kind]}{d.tax_year ? ` לשנת ${d.tax_year}` : ""} {d.kind === "discharge" ? "🎖️" : ""}</div>
+                  <div className="small text-muted">הועלה {fmt(d.created_at)}{d.id_number ? ` · ת״ז ${d.id_number}` : ""}</div>
+                </div>
+                <div className="d-flex gap-2 align-items-start">
+                  <Button variant="outline" onClick={() => open(d)}>👁️ פתיחת הקובץ</Button>
+                  <Button disabled={busy} onClick={() => decide(d, true)}>✅ אישור</Button>
+                </div>
+              </div>
+              <div className="mt-2 d-flex flex-wrap gap-1">
+                {REASONS.map((r) => (
+                  <button key={r} type="button" className={"btn btn-sm " + (reason[d.id] === r ? "btn-danger" : "btn-outline-secondary")}
+                    onClick={() => setReason((x) => ({ ...x, [d.id]: r }))}>{r}</button>
+                ))}
+              </div>
+              <div className="mt-2 d-flex gap-2">
+                <Input placeholder="סיבת דחייה (נשלחת לעובד/ת במייל)" value={reason[d.id] || ""}
+                  onChange={(e) => setReason((x) => ({ ...x, [d.id]: e.target.value }))} />
+                <Button variant="destructive" disabled={busy} onClick={() => decide(d, false)}>❌ דחייה</Button>
+              </div>
+            </Card>
+          ))}
+          {recent.length ? (
+            <>
+              <h6 className="mt-4 text-muted">טופלו ב-7 הימים האחרונים</h6>
+              {recent.map((d) => (
+                <div key={d.id} className="small border-bottom py-1">
+                  {STATUS_LABEL[d.status]} · {d.full_name} · {KIND_LABEL[d.kind]}{d.tax_year ? ` ${d.tax_year}` : ""}
+                  {d.reason ? ` · ${d.reason}` : ""} · {d.reviewed_by_name || ""} {d.reviewed_at ? fmt(d.reviewed_at) : ""}
+                </div>
+              ))}
+            </>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <div className="d-flex flex-wrap gap-2 align-items-center mb-2">
+            {years.map((y) => (
+              <Button key={y} size="sm" variant={year === y ? "default" : "outline"} onClick={() => setYear(y)}>101 לשנת {y}</Button>
+            ))}
+            <label className="small d-flex align-items-center gap-1 ms-2">
+              <input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> רק פעילים (משמרת ב-12 החודשים האחרונים)
+            </label>
+            <Input className="w-auto" placeholder="חיפוש שם / מספר עובד" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          {rows === null ? "טוען…" : (
+            <>
+              <div className="mb-2">
+                <b>{view.length}</b> עובדים · ✅ {count("approved")} אושרו · ⏳ {count("pending")} ממתינים · 📁 {count("legacy")} ישנים ·
+                ❌ {count("rejected")} נדחו · <span className="text-danger">⛔ {count(null)} לא העלו</span>
+                {missing101.length ? <Button size="sm" variant="outline" className="ms-2" onClick={copyMissing}>📋 העתקת החסרים ({missing101.length})</Button> : null}
+              </div>
+              <div className="table-responsive">
+                <table className="table table-sm align-middle">
+                  <thead><tr><th>שם</th><th>#</th><th>101 {year}</th><th>ת״ז</th><th>תיאום מס</th><th>חייל/ת משוחרר/ת</th><th>משמרת אחרונה</th></tr></thead>
+                  <tbody>
+                    {view.map((r) => (
+                      <tr key={r.user_id}>
+                        <td>{r.full_name}</td>
+                        <td className="text-muted">{r.employee_number ?? ""}</td>
+                        <td>{chip(r.form101)}</td>
+                        <td>{chip(r.id_card)}</td>
+                        <td>{r.tax_need === null ? "—" : r.tax_need ? `כן ${chip(r.tax_coord)}` : "לא"}</td>
+                        <td>{r.released_soldier === null ? "—" : r.released_soldier ? `כן ${chip(r.discharge)}` : "לא"}</td>
+                        <td className="small text-muted">{r.last_shift ? r.last_shift.split("-").reverse().join(".") : ""}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="small text-muted">✅ אושר · ⏳ ממתין לבדיקה · 📁 קובץ ישן שלא נבדק · ❌ נדחה · ⛔ לא הועלה · — עוד לא ענה/תה</div>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

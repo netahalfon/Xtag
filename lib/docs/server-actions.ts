@@ -1,0 +1,121 @@
+"use server";
+
+// 📄 08.12 (Tamuz): worker documents — Form 101 per tax year, ID photo, discharge certificate (released soldiers).
+// The office reviews every file (approve / reject + reason). Every rule lives in the RPCs (scripts/035); here: calls + one mail.
+import { createClient } from "@/lib/supabase/server";
+import { sendEmail } from "@/lib/email/mailer";
+
+export type DocKind = "form101" | "id_card" | "discharge" | "tax_coord";
+export type DocStatus = "pending" | "approved" | "rejected" | "replaced" | "legacy";
+export type MyDoc = { id: string; kind: DocKind; tax_year: number | null; status: DocStatus; reason: string | null; created_at: string; reviewed_at: string | null };
+export type DocsStatus = {
+  year: number; renew_year: number | null; tax_year: number; tax_coord: boolean | null; enforce_from: string; has_id_number: boolean; released_soldier: boolean | null;
+  missing: string[]; blocked: boolean; urge: boolean; docs: MyDoc[];
+};
+export type QueueDoc = {
+  id: string; kind: DocKind; tax_year: number | null; path: string; status: DocStatus; reason: string | null; created_at: string;
+  reviewed_at: string | null; reviewed_by_name: string | null; user_id: string; full_name: string; employee_number: number | null;
+  phone: string | null; id_number: string | null; released_soldier: boolean | null;
+};
+export type YearRow = {
+  user_id: string; full_name: string; employee_number: number | null; phone: string | null; role: string; email: string | null;
+  released_soldier: boolean | null; last_shift: string | null; form101: DocStatus | null; id_card: DocStatus | null; discharge: DocStatus | null;
+  tax_need: boolean | null; tax_coord: DocStatus | null;
+};
+
+const KIND_LABEL: Record<DocKind, string> = { form101: "טופס 101", id_card: "צילום תעודת זהות", discharge: "תעודת שחרור", tax_coord: "אישור תיאום מס" };
+
+function he(msg: string) {
+  const map: [RegExp, string][] = [
+    [/bad year/, "אפשר להעלות רק לשנה הנוכחית (ומ-15.12 גם לשנה הבאה)."],
+    [/id number missing/, "חסר מספר תעודת זהות בפרופיל. לעדכן בפרופיל ואז להעלות."],
+    [/forbidden: path/, "הקובץ לא נשמר במקום הנכון. לנסות להעלות שוב."],
+    [/file not uploaded/, "הקובץ לא עלה. לנסות שוב."],
+    [/too many uploads/, "יותר מדי העלאות היום. לנסות מחר או לפנות למשרד."],
+    [/answer required/, "צריך לבחור כן או לא."],
+    [/reason required/, "חובה לכתוב סיבה לדחייה."],
+    [/not pending/, "המסמך כבר טופל. לרענן."],
+    [/not found/, "המסמך לא נמצא."],
+    [/not authenticated|jwt/i, "החיבור פג. להתחבר מחדש ולנסות שוב."],
+    [/forbidden/, "אין הרשאה."],
+  ];
+  for (const [re, t] of map) if (re.test(msg)) return t;
+  return msg;
+}
+
+async function rpc<T = any>(fn: string, args?: Record<string, unknown>): Promise<T> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc(fn, args ?? {});
+  if (error) throw new Error(he(error.message));
+  return data as T;
+}
+
+const site = () => (process.env.NEXT_PUBLIC_SITE_URL || "https://xtag-workforce.vercel.app").replace(/\/$/, "");
+
+// ── the worker ────────────────────────────────────────────────────────────────
+async function docsStatusAction_(): Promise<DocsStatus> {
+  return await rpc<DocsStatus>("docs_status");
+}
+async function docsSetSoldierAction_(value: boolean): Promise<DocsStatus> {
+  await rpc("docs_set_soldier", { p_value: value });
+  return docsStatusAction_();
+}
+async function docsSetTaxCoordAction_(value: boolean): Promise<DocsStatus> {
+  await rpc("docs_set_tax_coord", { p_value: value });
+  return docsStatusAction_();
+}
+/** the file is already in storage (uploaded from the browser): register it for review */
+async function docsSubmitAction_(kind: DocKind, year: number | null, path: string): Promise<DocsStatus> {
+  await rpc("docs_submit", { p_kind: kind, p_year: year, p_path: path });
+  // 08.12 (Tamuz): no mail per upload — the office sees the queue in /admin/documents
+  return docsStatusAction_();
+}
+
+// ── the office (admin) ────────────────────────────────────────────────────────
+async function docsQueueAction_(): Promise<QueueDoc[]> {
+  return (await rpc<QueueDoc[]>("docs_admin_queue")) ?? [];
+}
+async function docsYearAction_(year: number): Promise<YearRow[]> {
+  return (await rpc<YearRow[]>("docs_admin_year", { p_year: year })) ?? [];
+}
+async function docsUrlAction_(id: string): Promise<string> {
+  const p = await rpc<{ bucket: string; path: string }>("docs_admin_path", { p_id: id });
+  const supabase = await createClient();
+  const { data, error } = await supabase.storage.from(p.bucket).createSignedUrl(p.path, 60 * 5);
+  if (error || !data?.signedUrl) throw new Error("הקובץ לא נמצא באחסון.");
+  return data.signedUrl;
+}
+async function docsDecideAction_(id: string, approve: boolean, reason: string): Promise<QueueDoc[]> {
+  const res = await rpc<{ user_id: string; kind: DocKind; tax_year: number | null }>("docs_admin_decide", {
+    p_id: id, p_approve: approve, p_reason: reason || null,
+  });
+  // only a rejection mails the worker (they must upload again); an approval is just visible on their page
+  if (!approve) {
+    try {
+      const supabase = await createClient();
+      const { data: u } = await supabase.from("users").select("email, full_name").eq("id", res.user_id).single();
+      const what = KIND_LABEL[res.kind] + (res.tax_year ? ` לשנת ${res.tax_year}` : "");
+      if (u?.email) {
+        await sendEmail(u.email, `📄 צריך להעלות שוב: ${what}`, [
+          `היי ${u.full_name || ""},`, "", `המשרד בדק את המסמך "${what}" ולא אישר אותו.`, `סיבה: ${reason}`, "",
+          `להעלאה מחדש: ${site()}/worker/documents`, "", "תודה, צוות XTAG",
+        ].join("\n"));
+      }
+    } catch (e) { console.error("docs mail:", e); } // a mail never undoes the decision
+  }
+  return docsQueueAction_();
+}
+
+// ---- production hides thrown messages from server actions → every action RETURNS its error (see actions.ts)
+type ActErr = { __error: string };
+async function guard<T>(f: () => Promise<T>): Promise<T | ActErr> {
+  try { return await f(); } catch (e: any) { return { __error: String(e?.message || e || "שגיאה") }; }
+}
+export async function docsStatusAction() { return guard(() => docsStatusAction_()); }
+export async function docsSetSoldierAction(...a: Parameters<typeof docsSetSoldierAction_>) { return guard(() => docsSetSoldierAction_(...a)); }
+export async function docsSetTaxCoordAction(...a: Parameters<typeof docsSetTaxCoordAction_>) { return guard(() => docsSetTaxCoordAction_(...a)); }
+export async function docsSubmitAction(...a: Parameters<typeof docsSubmitAction_>) { return guard(() => docsSubmitAction_(...a)); }
+export async function docsQueueAction() { return guard(() => docsQueueAction_()); }
+export async function docsYearAction(...a: Parameters<typeof docsYearAction_>) { return guard(() => docsYearAction_(...a)); }
+export async function docsUrlAction(...a: Parameters<typeof docsUrlAction_>) { return guard(() => docsUrlAction_(...a)); }
+export async function docsDecideAction(...a: Parameters<typeof docsDecideAction_>) { return guard(() => docsDecideAction_(...a)); }

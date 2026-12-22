@@ -21,6 +21,7 @@ function heError(msg: string) {
   // ✍️ 08.12: crew changes
   if (/already in crew/.test(msg)) return "העובד/ת כבר בצוות של האירוע הזה.";
   if (/bad time/.test(msg)) return "שעות לא תקינות (צריך התחלה וסיום).";
+  if (/docs missing/.test(msg)) return "לעובד/ת חסרים מסמכים חובה (טופס 101 לשנת האירוע, צילום ת״ז, ואם צריך תיאום מס ותעודת שחרור). אחרי שיועלו ב\"המסמכים שלי\" אפשר לשבץ.";
   { const m = /blacklisted (\w+)/.exec(msg); if (m) return `⚠️ העובד/ת ברשימה השחורה (${m[1] === "block" ? "⛔ חסום/ה" : "לבדוק"}).`; }
   if (/not yourself/.test(msg)) return "אי אפשר להחליף או להוריד את עצמך. לפנות למשרד.";
   if (/reason required/.test(msg)) return "לכתוב בקצרה למה מורידים.";
