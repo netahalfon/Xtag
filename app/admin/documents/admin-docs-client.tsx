@@ -98,7 +98,7 @@ export default function AdminDocsClient() {
                     ? <div className="small fw-semibold text-danger">🟠 לא זוהה אוטומטית, והעובד/ת ביקש/ה שתבדקו: {d.auto_note} עד האישור כאן אי אפשר לשבץ.</div>
                     : d.auto_note ? <div className="small text-success">🤖 {d.auto_note}</div> : null}
                 </div>
-                <div className="d-flex gap-2 align-items-start">
+                <div className="d-flex flex-wrap gap-2 align-items-start">
                   <Button variant="outline" onClick={() => open(d)}>👁️ פתיחת הקובץ</Button>
                   <Button disabled={busy} onClick={() => decide(d, true)}>✅ אישור</Button>
                 </div>
