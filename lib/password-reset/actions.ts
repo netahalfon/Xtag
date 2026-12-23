@@ -4,7 +4,7 @@
 // Server actions return {error} instead of throwing: Next prod hides thrown messages.
 
 import { createClient } from "@/lib/supabase/server";
-import { sendEmail } from "@/lib/email/mailer";
+import { sendEmail, workersDesk } from "@/lib/email/mailer";
 
 const SITE = "https://xtag-workforce.vercel.app";
 
@@ -27,7 +27,7 @@ export async function requestPasswordResetAction(email: string): Promise<{ ok: t
     return { error: "לא הצלחנו לשלוח את הבקשה. לנסות שוב בעוד דקה." };
   }
   if (data === "notify") {
-    const to = process.env.ADMIN_EMAIL || process.env.EMAIL;
+    const to = workersDesk();
     if (to) {
       const res = await sendEmail(
         to,
@@ -40,7 +40,8 @@ export async function requestPasswordResetAction(email: string): Promise<{ ok: t
           "2. בראש העמוד מופיעה הבקשה. ללחוץ \"🔑 שליחת סיסמה זמנית\".",
           "3. הסיסמה נשלחת לעובד/ת במייל, ומופיעה גם אצלך כדי לשלוח בוואטסאפ.",
           "",
-          "אם לא מכירים את הכתובת, לא עושים כלום.",
+          "כתוב שם \"לא נמצא עובד עם הכתובת\"? אין סיסמה לאפס. לברר בטלפון שכבר מוכר לכם מי ביקש/ה, ואם יש חשבון עם מייל אחר.",
+          "סיסמה של אדמין מאפס רק תמוז.",
         ].join("\n"),
       );
       if (!res.ok) console.error("reset notify mail failed:", res.error);
@@ -94,6 +95,7 @@ export async function adminTempPasswordAction(
       "",
       "XTAG",
     ].join("\n"),
+    workersDesk(),
   );
   return { password: row.password, email: row.email, name, mailed: res.ok };
 }

@@ -3,7 +3,7 @@
 // 📄 08.12 (Tamuz): worker documents — Form 101 per tax year, ID photo, discharge certificate (released soldiers).
 // The office reviews every file (approve / reject + reason). Every rule lives in the RPCs (scripts/035); here: calls + one mail.
 import { createClient } from "@/lib/supabase/server";
-import { sendEmail } from "@/lib/email/mailer";
+import { sendEmail, workersDesk } from "@/lib/email/mailer";
 
 export type DocKind = "form101" | "id_card" | "discharge" | "tax_coord";
 export type DocStatus = "pending" | "unverified" | "approved" | "rejected" | "replaced" | "legacy";
@@ -120,7 +120,7 @@ async function docsDecideAction_(id: string, approve: boolean, reason: string): 
         await sendEmail(u.email, `📄 צריך להעלות שוב: ${what}`, [
           `היי ${u.full_name || ""},`, "", `המשרד בדק את המסמך "${what}" ולא אישר אותו.`, `סיבה: ${reason}`, "",
           `להעלאה מחדש: ${site()}/worker/documents`, "", "תודה, צוות XTAG",
-        ].join("\n"));
+        ].join("\n"), workersDesk());
       }
     } catch (e) { console.error("docs mail:", e); } // a mail never undoes the decision
   }
