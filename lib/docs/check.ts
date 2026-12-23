@@ -9,6 +9,9 @@ export type CheckResult = { ok: boolean; reason: string; note: string; years?: n
 const BASE = "/doccheck";
 export const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_PAGES = 8;
+// 23.12 (Tamuz): the portal has 1GB for everything. The check reads the sharp picture; what is KEPT is smaller: long side 1800px
+// (an A4 page at about 150 dpi, handwriting stays readable). A computer-made PDF (real text, a filled form) is never touched.
+const KEEP_SIDE = 1800, KEEP_Q = 0.7;
 
 // ── the rules (pure, no browser) ─────────────────────────────────────────────
 const FINALS: Record<string, string> = { "ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ" };
@@ -102,8 +105,18 @@ async function imageToCanvas(file: File, max: number): Promise<HTMLCanvasElement
   bmp.close();
   return c;
 }
+/** the same picture, small enough to keep */
+function smaller(c: HTMLCanvasElement): HTMLCanvasElement {
+  const s = KEEP_SIDE / Math.max(c.width, c.height);
+  if (s >= 1) return c;
+  const o = document.createElement("canvas");
+  o.width = Math.round(c.width * s); o.height = Math.round(c.height * s);
+  const g = o.getContext("2d")!;
+  g.imageSmoothingQuality = "high"; g.drawImage(c, 0, 0, o.width, o.height);
+  return o;
+}
 const jpeg = (c: HTMLCanvasElement) => new Promise<Uint8Array>((res, rej) =>
-  c.toBlob((b) => (b ? b.arrayBuffer().then((a) => res(new Uint8Array(a))) : rej(new Error("לא הצלחנו לעבד את התמונה."))), "image/jpeg", 0.85));
+  c.toBlob((b) => (b ? b.arrayBuffer().then((a) => res(new Uint8Array(a))) : rej(new Error("לא הצלחנו לעבד את התמונה."))), "image/jpeg", KEEP_Q));
 
 /** a minimal PDF: one JPEG per A4 page (upright or sideways, like the photo) */
 export function pdfFromJpegs(pages: { data: Uint8Array; w: number; h: number }[]): Uint8Array {
@@ -128,6 +141,29 @@ export function pdfFromJpegs(pages: { data: Uint8Array; w: number; h: number }[]
   let at = 0;
   for (const b of parts) { out.set(b, at); at += b.length; }
   return out;
+}
+
+/** a PDF that is only scanned pictures → the same pages, smaller. null = leave the file as it is */
+async function shrinkScan(pdf: any, size: number): Promise<Uint8Array | null> {
+  if (pdf.numPages > MAX_PAGES || size < 400 * 1024 * pdf.numPages) return null;
+  const jp: { data: Uint8Array; w: number; h: number }[] = [], pgs: any[] = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const pg = await pdf.getPage(i);
+    // any real text, form field or signature on any page: not a plain scan
+    if ((await pg.getTextContent()).items.some((x: any) => x.str?.trim()) || (await pg.getAnnotations()).length) return null;
+    pgs.push(pg);
+  }
+  for (const pg of pgs) {
+    const v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: KEEP_SIDE / Math.max(v0.width, v0.height) });
+    const c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
+    await pg.render({ canvasContext: c.getContext("2d")!, viewport: v, intent: "print" }).promise;
+    const data = await jpeg(c);
+    if (data.length < 30 * 1024) return null; // nearly blank: maybe a picture this reader cannot draw. Keep the original
+    jp.push({ data, w: c.width, h: c.height });
+    c.width = c.height = 0; // a phone has little memory
+  }
+  const out = pdfFromJpegs(jp);
+  return out.length < size * 0.7 ? out : null;
 }
 
 // ── reading the text ─────────────────────────────────────────────────────────
@@ -272,16 +308,18 @@ export async function prepareAndCheck(kind: CheckKind, files: File[], opt: { yea
     const jp: { data: Uint8Array; w: number; h: number }[] = [];
     for (const f of files) {
       const c = await imageToCanvas(f, 2200);
-      jp.push({ data: await jpeg(c), w: c.width, h: c.height });
+      const k = smaller(c);
+      jp.push({ data: await jpeg(k), w: k.width, h: k.height });
       pages.push({ text: "", canvas: async () => c });
     }
     bytes = pdfFromJpegs(jp);
     if (bytes.length > MAX_BYTES) throw new Error("התמונות גדולות מדי יחד. לבחור פחות תמונות.");
   }
-  const file = new File([bytes as BlobPart], "doc.pdf", { type: "application/pdf" });
   const cant: CheckResult = { ok: false, reason: "לא הצלחנו לבדוק את הקובץ במכשיר הזה.", note: "הבדיקה האוטומטית לא רצה במכשיר של העובד/ת" };
   let check = cant;
   if (pages.length) { try { check = await withTimeout(readPages(kind, pages, opt, pdf ? pdf.numPages : pages.length), 90000); } catch (e) { console.warn("doc check:", e); } }
+  if (pdf && check.ok) { try { bytes = (await withTimeout(shrinkScan(pdf, bytes.length), 30000)) ?? bytes; } catch (e) { console.warn("doc shrink:", e); } } // any problem → the original
+  const file = new File([bytes as BlobPart], "doc.pdf", { type: "application/pdf" });
   try { await pdf?.destroy(); } catch { /* nothing to free */ }
   return { file, check };
 }
