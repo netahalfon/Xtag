@@ -5,6 +5,7 @@
 //   (22.12 evening) and listed below as 🤖; the office can still open and refuse one (the worker gets one mail).
 //   📁 (22.12) December forms: the old upload filed every 101 under the current year; the office says which year it is.
 //   🆘 (22.12) who chose a file that was refused and sent nothing since, and why.
+//   ✅ (23.12) next to every worker: all done, or what is still missing. One approved document is not "finished".
 //   📅 שנה — who has a 101 for the year (+ ID + discharge), active workers first; copy the missing list for WhatsApp.
 import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -14,10 +15,17 @@ import {
   docsDecideAction, docsExtraAction, docsFormYearAction, docsQueueAction, docsUrlAction, docsYearAction, KIND_LABEL, STATUS_LABEL,
   type DocsExtra, type DocStatus, type QueueDoc, type YearRow,
 } from "@/lib/docs/actions";
+import { docsMissing, docsNone } from "@/lib/docs/missing";
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
 const REASONS = ["הקובץ הוא לא טופס 101", "הטופס לא חתום", "חסרים סעיפים בטופס", "טופס של שנה אחרת", "התמונה לא ברורה", "חסר ספח", "זה לא המסמך הנכון"];
-const OK: (DocStatus | null)[] = ["approved", "pending", "legacy"];
+type Show = "all" | "part" | "none" | "done";
+/** the line that answers "can this worker be assigned?" */
+function Ready({ miss, year }: { miss: string[]; year: number }) {
+  return miss.length
+    ? <span className="small fw-semibold text-danger">חסר: {miss.join(", ")}</span>
+    : <span className="small fw-semibold text-success">✅ הכול הושלם{year >= 2027 ? ", אפשר לשבץ" : ""}</span>;
+}
 const chip = (s: DocStatus | null) =>
   s === "approved" ? "✅" : s === "pending" ? "⏳" : s === "unverified" ? "🟠" : s === "legacy" ? "📁" : s === "rejected" ? "❌" : "⛔";
 
@@ -29,6 +37,8 @@ export default function AdminDocsClient() {
   const [extra, setExtra] = useState<DocsExtra>({ old: [], tries: [] });
   const [year, setYear] = useState(years[0]);
   const [rows, setRows] = useState<YearRow[] | null>(null);
+  const [next, setNext] = useState<YearRow[] | null>(null); // everybody's state for the year that is being collected now
+  const [show, setShow] = useState<Show>("all");
   const [activeOnly, setActiveOnly] = useState(true);
   const [q, setQ] = useState("");
   const [err, setErr] = useState("");
@@ -41,11 +51,13 @@ export default function AdminDocsClient() {
     try { setQueue(await docsQueueAction()); } catch (e: any) { setErr(e.message); setQueue([]); }
     try { setExtra(await docsExtraAction()); } catch (e: any) { setErr(e.message); }
   };
+  const loadNext = async () => { try { setNext(await docsYearAction(years[0])); } catch { /* the lists work without it */ } };
   const loadYear = async (y: number) => {
     setRows(null);
     try { setRows(await docsYearAction(y)); } catch (e: any) { setErr(e.message); setRows([]); }
   };
   useEffect(() => { loadQueue(); }, []);
+  useEffect(() => { if (queue) loadNext(); }, [queue]); // again after every decision
   useEffect(() => { if (tab === "year") loadYear(year); }, [tab, year]);
 
   const pending = (queue ?? []).filter((d) => d.status === "pending" || d.status === "unverified");
@@ -75,16 +87,21 @@ export default function AdminDocsClient() {
   };
 
   const cutoff = useMemo(() => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toISOString().slice(0, 10); }, []);
-  const view = useMemo(() => (rows ?? [])
-    .filter((r) => !activeOnly || (r.last_shift && r.last_shift >= cutoff))
-    .filter((r) => !q.trim() || (r.full_name || "").includes(q.trim()) || String(r.employee_number ?? "").includes(q.trim()))
-    .sort((a, b) => Number(OK.includes(a.form101)) - Number(OK.includes(b.form101)) || (a.full_name || "").localeCompare(b.full_name || "", "he")),
-  [rows, activeOnly, q, cutoff]);
-  const missing101 = view.filter((r) => !OK.includes(r.form101));
-  const count = (s: DocStatus | null) => view.filter((r) => r.form101 === s).length;
+  const base = useMemo(() => (rows ?? []).map((r) => ({ ...r, miss: docsMissing(r, year), none: docsNone(r) }))
+    // a search looks at everybody; a new worker who already sent something is shown even without a shift
+    .filter((r) => q.trim() ? (r.full_name || "").includes(q.trim()) || String(r.employee_number ?? "").includes(q.trim())
+      : !activeOnly || (r.last_shift && r.last_shift >= cutoff) || (r.form101 && r.form101 !== "legacy") || r.id_card),
+  [rows, activeOnly, q, cutoff, year]);
+  const state = (r: (typeof base)[number]): Show => (!r.miss.length ? "done" : r.none ? "none" : "part");
+  const num = (s: Show) => base.filter((r) => s === "all" || state(r) === s).length;
+  const rank: Record<Show, number> = { part: 0, none: 1, done: 2, all: 3 };
+  const view = base.filter((r) => show === "all" || state(r) === show)
+    .sort((a, b) => rank[state(a)] - rank[state(b)] || (a.full_name || "").localeCompare(b.full_name || "", "he"));
+  const open101 = view.filter((r) => r.miss.length);
+  const missOf = (id: string) => { const r = next?.find((x) => x.user_id === id); return r ? docsMissing(r, years[0]) : null; };
   const copyMissing = async () => {
-    const txt = missing101.map((r) => `${r.full_name}${r.phone ? " " + r.phone : ""}`).join("\n");
-    try { await navigator.clipboard.writeText(txt); setMsg(`📋 הועתקו ${missing101.length} שמות וטלפונים`); } catch { setErr("ההעתקה נכשלה"); }
+    const txt = open101.map((r) => `${r.full_name}${r.phone ? " " + r.phone : ""} · חסר: ${r.miss.join(", ")}`).join("\n");
+    try { await navigator.clipboard.writeText(txt); setMsg(`📋 הועתקו ${open101.length} שמות, טלפונים ומה חסר לכל אחד/ת`); } catch { setErr("ההעתקה נכשלה"); }
   };
 
   return (
@@ -111,6 +128,7 @@ export default function AdminDocsClient() {
                   {d.status === "unverified"
                     ? <div className="small fw-semibold text-danger">🟠 לא זוהה אוטומטית, והעובד/ת ביקש/ה שתבדקו: {d.auto_note} עד האישור כאן אי אפשר לשבץ.</div>
                     : d.auto_note ? <div className="small text-success">🤖 {d.auto_note}</div> : null}
+                  {missOf(d.user_id) ? <div className="small">שנת {years[0]}: <Ready miss={missOf(d.user_id)!} year={years[0]} /></div> : null}
                 </div>
                 <div className="d-flex flex-wrap gap-2 align-items-start">
                   <Button variant="outline" onClick={() => open(d)}>👁️ פתיחת הקובץ</Button>
@@ -172,11 +190,12 @@ export default function AdminDocsClient() {
             <>
               <h6 className="mt-4 text-muted">טופלו ב-7 הימים האחרונים</h6>
               {recent.map((d) => (
-                <div key={d.id} className="small border-bottom py-1">
+                <div key={d.id} className="small border-bottom py-2">
                   {d.status === "approved" && !d.reviewed_at ? "🤖 אושר אוטומטית" : STATUS_LABEL[d.status]} · {d.full_name} · {KIND_LABEL[d.kind]}{d.tax_year ? ` ${d.tax_year}` : ""}
                   {d.reason ? ` · ${d.reason}` : ""}{d.status === "approved" && !d.reviewed_at && /לא נקרא/.test(d.auto_note ?? "") ? " · ⚠️ מספר הת״ז לא נקרא" : ""} · {d.reviewed_by_name || ""} {fmt(d.reviewed_at || d.created_at)}
                   {d.status === "approved" ? <button type="button" className="btn btn-link btn-sm py-0" onClick={() => open(d)}>👁️ פתיחה</button> : null}
                   {d.status === "approved" && !d.reviewed_at ? <button type="button" className="btn btn-link btn-sm py-0 text-danger" onClick={() => setUndo(undo === d.id ? "" : d.id)}>לפסול</button> : null}
+                  {missOf(d.user_id) ? <div>{d.full_name} · שנת {years[0]}: <Ready miss={missOf(d.user_id)!} year={years[0]} /></div> : null}
                   {undo === d.id && d.status === "approved" ? (
                     <div className="d-flex gap-2 my-1">
                       <Input placeholder="סיבת הפסילה (נשלחת לעובד/ת במייל)" value={reason[d.id] || ""} onChange={(e) => setReason((x) => ({ ...x, [d.id]: e.target.value }))} />
@@ -204,19 +223,20 @@ export default function AdminDocsClient() {
           </div>
           {rows === null ? "טוען…" : (
             <>
-              <div className="mb-2">
-                <b>{view.length}</b> עובדים · ✅ {count("approved")} אושרו · ⏳ {count("pending")} ממתינים · 🟠 {count("unverified")} לא זוהו · 📁 {count("legacy")} ישנים ·
-                ❌ {count("rejected")} נדחו · <span className="text-danger">⛔ {count(null)} לא העלו</span>
-                {missing101.length ? <Button size="sm" variant="outline" className="ms-2" onClick={copyMissing}>📋 העתקת החסרים ({missing101.length})</Button> : null}
+              <div className="mb-2 d-flex flex-wrap gap-2 align-items-center">
+                {([["all", "כולם"], ["part", "🟠 חסר חלק"], ["none", "⛔ לא התחילו"], ["done", "✅ השלימו"]] as [Show, string][]).map(([k, t]) => (
+                  <Button key={k} size="sm" variant={show === k ? "default" : "outline"} onClick={() => setShow(k)}>{t} ({num(k)})</Button>
+                ))}
+                {open101.length ? <Button size="sm" variant="outline" onClick={copyMissing}>📋 העתקת החסרים ({open101.length})</Button> : null}
               </div>
               <div className="table-responsive">
                 <table className="table table-sm align-middle">
-                  <thead><tr><th>שם</th><th>#</th><th>101 {year}</th><th>ת״ז</th><th>תיאום מס</th><th>חייל/ת משוחרר/ת</th><th>משמרת אחרונה</th></tr></thead>
+                  <thead><tr><th>שם</th><th>מצב</th><th>101 {year}</th><th>ת״ז</th><th>תיאום מס</th><th>חייל/ת משוחרר/ת</th><th>משמרת אחרונה</th></tr></thead>
                   <tbody>
                     {view.map((r) => (
                       <tr key={r.user_id}>
-                        <td>{r.full_name}</td>
-                        <td className="text-muted">{r.employee_number ?? ""}</td>
+                        <td>{r.full_name} {r.employee_number ? <span className="small text-muted">#{r.employee_number}</span> : null}</td>
+                        <td style={{ minWidth: 190 }}><Ready miss={r.miss} year={year} /></td>
                         <td>{chip(r.form101)}</td>
                         <td>{chip(r.id_card)}</td>
                         <td>{r.tax_need === null ? "—" : r.tax_need ? `כן ${chip(r.tax_coord)}` : "לא"}</td>
