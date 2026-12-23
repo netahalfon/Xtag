@@ -1,20 +1,17 @@
 "use client";
 
 // 📧 23.12 (Tamuz): the office sends each worker one mail with exactly what is missing for them. Nothing is sent without the click + the confirmation.
-// People who are already on an event come first. Nobody gets two mails within 3 days (SQL 041 keeps it, also with two open pages).
+// Only people who are already on an event through the portal: no wider groups (Tamuz, 23.12). Nobody gets two mails within 3 days (SQL 041 keeps it, also with two open pages).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { docsRemindListAction, docsRemindSendAction, docsRemindTestAction, type RemindRow, type YearRow } from "@/lib/docs/actions";
 import { askShort, remindMail } from "@/lib/docs/remind";
 
-type Group = "event" | "year" | "all"; // no "last 90 days": not relevant (Tamuz, 23.12)
-const ago = (days: number) => { const d = new Date(); d.setDate(d.getDate() - days); return d.toISOString().slice(0, 10); };
 const day = (iso: string) => iso.slice(0, 10).split("-").reverse().map(Number).slice(0, 2).join(".");
 const when = (iso: string) => new Date(iso).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export default function Reminders({ rows, year }: { rows: YearRow[] | null; year: number }) {
   const [list, setList] = useState<RemindRow[] | null>(null);
-  const [group, setGroup] = useState<Group>("event");
   const [off, setOff] = useState<Set<string>>(new Set()); // taken out by hand
   const [ask, setAsk] = useState(false);
   const [prog, setProg] = useState<{ done: number; of: number } | null>(null);
@@ -25,14 +22,11 @@ export default function Reminders({ rows, year }: { rows: YearRow[] | null; year
   const load = async () => { try { setList(await docsRemindListAction()); } catch (e: any) { setErr(e.message); setList([]); } };
   useEffect(() => { load(); return () => { stop.current = true; }; }, []);
 
-  const all = useMemo(() => {
+  const view = useMemo(() => {
     const by = new Map((rows ?? []).map((r) => [r.user_id, r]));
-    return (list ?? []).flatMap((x) => { const u = by.get(x.user_id); return u ? [{ ...x, name: u.full_name || "", no: u.employee_number, last: u.last_shift ?? "" }] : []; })
+    return (list ?? []).flatMap((x) => { const u = by.get(x.user_id); return u && x.next_event ? [{ ...x, name: u.full_name || "", no: u.employee_number, last: u.last_shift ?? "" }] : []; })
       .sort((a, b) => (a.next_event ?? "9").localeCompare(b.next_event ?? "9") || b.last.localeCompare(a.last) || a.name.localeCompare(b.name, "he"));
   }, [rows, list]);
-  const d365 = ago(365);
-  const inGroup = (r: (typeof all)[number], g: Group) => g === "all" || !!r.next_event || (g === "year" && r.last >= d365);
-  const view = all.filter((r) => inGroup(r, group));
   const to = view.filter((r) => r.has_email && !r.recent && !off.has(r.user_id));
   const sample = to[0] ? remindMail(to[0].name, to[0].asked, to[0].next_event, "https://xtag-workforce.vercel.app") : null;
 
@@ -62,14 +56,10 @@ export default function Reminders({ rows, year }: { rows: YearRow[] | null; year
   if (!list || !rows) return <div>{err ? <div className="alert alert-danger">{err}</div> : "טוען…"}</div>;
   return (
     <div>
-      <p className="small text-muted mb-2">מייל אישי לכל מי שעוד חסר לו/לה משהו לשנת {year}, עם הרשימה המדויקת וקישור לעמוד המסמכים. מי שהקובץ שלו/ה מחכה לכם לא מקבל/ת תזכורת עליו. תשובות מגיעות ל-clientops, ואף אחד לא מקבל פעמיים בתוך 3 ימים.</p>
+      <p className="small text-muted mb-2">מייל אישי למי שכבר משובצים בפורטל ועוד חסר להם משהו לשנת {year}, עם הרשימה המדויקת וקישור לעמוד המסמכים. מי שהקובץ שלו/ה מחכה לכם לא מקבל/ת תזכורת עליו. תשובות מגיעות ל-clientops, ואף אחד לא מקבל פעמיים בתוך 3 ימים.</p>
       {err ? <div className="alert alert-danger">{err}</div> : null}
       {msg ? <div className="alert alert-success">{msg}</div> : null}
-      <div className="d-flex flex-wrap gap-2 mb-3">
-        {([["event", "📅 כבר משובצים בפורטל"], ["year", "עבדו בשנה האחרונה"], ["all", "כולם"]] as [Group, string][]).map(([g, t]) => (
-          <Button key={g} size="sm" variant={group === g ? "default" : "outline"} disabled={!!prog} onClick={() => { setGroup(g); setAsk(false); }}>{t} ({all.filter((r) => inGroup(r, g)).length})</Button>
-        ))}
-      </div>
+      <div className="fw-semibold mb-2">📅 כבר משובצים בפורטל ({view.length})</div>
       {prog ? (
         <div className="alert alert-info d-flex justify-content-between align-items-center gap-2">
           <span>שולח… {prog.done} מתוך {prog.of}. להשאיר את העמוד פתוח.</span>
