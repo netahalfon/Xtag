@@ -7,14 +7,14 @@ import { Button } from "@/components/ui/button";
 import { docsRemindListAction, docsRemindSendAction, docsRemindTestAction, type RemindRow, type YearRow } from "@/lib/docs/actions";
 import { askShort, remindMail } from "@/lib/docs/remind";
 
-type Group = "event" | "90" | "year" | "all";
+type Group = "event" | "year" | "all"; // no "last 90 days": not relevant (Tamuz, 23.12)
 const ago = (days: number) => { const d = new Date(); d.setDate(d.getDate() - days); return d.toISOString().slice(0, 10); };
 const day = (iso: string) => iso.slice(0, 10).split("-").reverse().map(Number).slice(0, 2).join(".");
 const when = (iso: string) => new Date(iso).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export default function Reminders({ rows, year }: { rows: YearRow[] | null; year: number }) {
   const [list, setList] = useState<RemindRow[] | null>(null);
-  const [group, setGroup] = useState<Group>("90");
+  const [group, setGroup] = useState<Group>("event");
   const [off, setOff] = useState<Set<string>>(new Set()); // taken out by hand
   const [ask, setAsk] = useState(false);
   const [prog, setProg] = useState<{ done: number; of: number } | null>(null);
@@ -30,8 +30,8 @@ export default function Reminders({ rows, year }: { rows: YearRow[] | null; year
     return (list ?? []).flatMap((x) => { const u = by.get(x.user_id); return u ? [{ ...x, name: u.full_name || "", no: u.employee_number, last: u.last_shift ?? "" }] : []; })
       .sort((a, b) => (a.next_event ?? "9").localeCompare(b.next_event ?? "9") || b.last.localeCompare(a.last) || a.name.localeCompare(b.name, "he"));
   }, [rows, list]);
-  const d90 = ago(90), d365 = ago(365);
-  const inGroup = (r: (typeof all)[number], g: Group) => g === "all" || !!r.next_event || (g === "90" && r.last >= d90) || (g === "year" && r.last >= d365);
+  const d365 = ago(365);
+  const inGroup = (r: (typeof all)[number], g: Group) => g === "all" || !!r.next_event || (g === "year" && r.last >= d365);
   const view = all.filter((r) => inGroup(r, group));
   const to = view.filter((r) => r.has_email && !r.recent && !off.has(r.user_id));
   const sample = to[0] ? remindMail(to[0].name, to[0].asked, to[0].next_event, "https://xtag-workforce.vercel.app") : null;
@@ -66,7 +66,7 @@ export default function Reminders({ rows, year }: { rows: YearRow[] | null; year
       {err ? <div className="alert alert-danger">{err}</div> : null}
       {msg ? <div className="alert alert-success">{msg}</div> : null}
       <div className="d-flex flex-wrap gap-2 mb-3">
-        {([["event", "📅 כבר משובצים בפורטל"], ["90", "עבדו ב-90 הימים האחרונים"], ["year", "עבדו בשנה האחרונה"], ["all", "כולם"]] as [Group, string][]).map(([g, t]) => (
+        {([["event", "📅 כבר משובצים בפורטל"], ["year", "עבדו בשנה האחרונה"], ["all", "כולם"]] as [Group, string][]).map(([g, t]) => (
           <Button key={g} size="sm" variant={group === g ? "default" : "outline"} disabled={!!prog} onClick={() => { setGroup(g); setAsk(false); }}>{t} ({all.filter((r) => inGroup(r, g)).length})</Button>
         ))}
       </div>
