@@ -38,11 +38,25 @@ export default function ForgotPasswordPage() {
           <h2 className="card-title text-center mb-4">שכחת סיסמה</h2>
 
           {success ? (
-            <div className="alert alert-success" role="alert">
-              הבקשה נשלחה למשרד. סיסמה זמנית תגיע למייל שלך (כדאי לבדוק גם בספאם).
-              <br />
-              אחרי ההתחברות המערכת תבקש לבחור סיסמה חדשה.
-            </div>
+            // 23.12: the same text for everybody, so it never tells whether an email is registered
+            <>
+              <div className="alert alert-success" role="alert">
+                הבקשה נשלחה למשרד עבור <b dir="ltr" style={{ overflowWrap: "anywhere" }}>{email.trim()}</b>.
+                <br />
+                אם זה המייל שאיתו נרשמת, המשרד ישלח אליו סיסמה זמנית (כדאי לבדוק גם בספאם). אחרי ההתחברות המערכת תבקש לבחור סיסמה חדשה.
+              </div>
+              <div className="border rounded p-3">
+                <div className="fw-semibold mb-2">לא הגיע מייל?</div>
+                <div className="small mb-2">ייתכן שנרשמת עם כתובת אחרת, או שעוד לא נרשמת לפורטל.</div>
+                <button type="button" className="btn btn-outline-primary w-100 mb-2" onClick={() => { setSuccess(false); setEmail(""); }}>
+                  ניסיון עם מייל אחר
+                </button>
+                <Link href="/auth/signup" className="btn btn-outline-secondary w-100">
+                  עוד לא נרשמתי, להרשמה
+                </Link>
+                <div className="small text-muted mt-2">כבר נרשמת פעם? לא לפתוח חשבון נוסף. לא בטוחים באיזה מייל? לפנות למשרד.</div>
+              </div>
+            </>
           ) : (
             <form onSubmit={handleResetPassword}>
               <div className="mb-3">
@@ -60,7 +74,7 @@ export default function ForgotPasswordPage() {
                   disabled={isLoading}
                   style={{ direction: "ltr" }} // אימייל תמיד יותר נוח ב-LTR
                 />
-                <div className="form-text">המשרד ישלח לך סיסמה זמנית למייל הזה</div>
+                <div className="form-text">המייל שאיתו נרשמת לפורטל. המשרד ישלח אליו סיסמה זמנית</div>
               </div>
 
               {error && (
