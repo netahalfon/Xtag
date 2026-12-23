@@ -89,7 +89,7 @@ export function Navbar() {
   const [role, setRole] = useState<Role>(null);
   const [canBook, setCanBook] = useState(false);
   // 📄 08.12: missing/rejected documents (101 per year, ID, discharge) → a strip under the menu
-  const [docs, setDocs] = useState<{ urge: boolean; blocked: boolean; tax_year: number } | null>(null);
+  const [docs, setDocs] = useState<{ urge: boolean; blocked: boolean; tax_year: number; tax_due?: string | null } | null>(null);
   const mgrItems = canBook ? [bookingItem, ...managerExtra] : managerExtra;
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -109,7 +109,7 @@ export function Navbar() {
   useEffect(() => {
     if (!user) return;
     createClient().rpc("docs_status").then(({ data: ds }) =>
-      setDocs(ds ? { urge: !!ds.urge, blocked: !!ds.blocked, tax_year: ds.tax_year } : null));
+      setDocs(ds ? { urge: !!ds.urge, blocked: !!ds.blocked, tax_year: ds.tax_year, tax_due: ds.missing?.length === 1 ? ds.tax_due : null } : null));
   }, [user, pathname]);
   useEffect(() => {
     if (!menuOpen) return;
@@ -287,6 +287,7 @@ export function Navbar() {
             docs.blocked ? "bg-red-600 text-white" : "bg-amber-100 text-amber-900")}>
           {docs.blocked
             ? `⛔ חסרים מסמכים לשנת ${docs.tax_year}. בלעדיהם אי אפשר להשתבץ לאירועים מ-1.1.2027. להשלמה ←`
+            : docs.tax_due ? `🧮 צריך להעלות אישור תיאום מס לשנת ${docs.tax_year}, עד ${docs.tax_due.split("-").reverse().map(Number).join(".")}. להעלאה ←`
             : "📄 חסר טופס 101 לשנה הנוכחית. להשלמה ←"}
         </Link>
       ) : null}

@@ -11,6 +11,7 @@ export type MyDoc = { id: string; kind: DocKind; tax_year: number | null; status
 export type DocsStatus = {
   year: number; renew_year: number | null; tax_year: number; tax_coord: boolean | null; enforce_from: string; has_id_number: boolean; released_soldier: boolean | null;
   missing: string[]; blocked: boolean; urge: boolean; docs: MyDoc[];
+  tax_due?: string | null; // 23.12: until this event day the tax approval may still be missing
 };
 export type QueueDoc = {
   id: string; kind: DocKind; tax_year: number | null; path: string; status: DocStatus; reason: string | null; auto_note: string | null; created_at: string;

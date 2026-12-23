@@ -15,13 +15,17 @@ import {
   docsDecideAction, docsExtraAction, docsFormYearAction, docsQueueAction, docsUrlAction, docsYearAction, KIND_LABEL, STATUS_LABEL,
   type DocsExtra, type DocStatus, type QueueDoc, type YearRow,
 } from "@/lib/docs/actions";
-import { docsMissing, docsNone } from "@/lib/docs/missing";
+import { docsMissing, docsNone, taxLater } from "@/lib/docs/missing";
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
 const REASONS = ["הקובץ הוא לא טופס 101", "הטופס לא חתום", "חסרים סעיפים בטופס", "טופס של שנה אחרת", "התמונה לא ברורה", "חסר ספח", "זה לא המסמך הנכון"];
 type Show = "all" | "part" | "none" | "done";
 /** the line that answers "can this worker be assigned?" */
-function Ready({ miss, year }: { miss: string[]; year: number }) {
+function Ready({ miss, year, later }: { miss: string[]; year: number; later?: string | null }) {
+  const tax = later ? `אישור תיאום מס עד ${later}` : "";
+  if (tax) return miss.length
+    ? <span className="small fw-semibold text-danger">חסר: {miss.join(", ")} <span className="text-muted fw-normal">· בהמשך: {tax}</span></span>
+    : <span className="small fw-semibold text-success">✅ אפשר לשבץ <span className="text-muted fw-normal">· בהמשך: {tax}</span></span>;
   return miss.length
     ? <span className="small fw-semibold text-danger">חסר: {miss.join(", ")}</span>
     : <span className="small fw-semibold text-success">✅ הכול הושלם{year >= 2027 ? ", אפשר לשבץ" : ""}</span>;
@@ -87,20 +91,21 @@ export default function AdminDocsClient() {
   };
 
   const cutoff = useMemo(() => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toISOString().slice(0, 10); }, []);
-  const base = useMemo(() => (rows ?? []).map((r) => ({ ...r, miss: docsMissing(r, year), none: docsNone(r) }))
+  const base = useMemo(() => (rows ?? []).map((r) => ({ ...r, miss: docsMissing(r, year), later: taxLater(r, year), none: docsNone(r) }))
     // a search looks at everybody; a new worker who already sent something is shown even without a shift
     .filter((r) => q.trim() ? (r.full_name || "").includes(q.trim()) || String(r.employee_number ?? "").includes(q.trim())
       : !activeOnly || (r.last_shift && r.last_shift >= cutoff) || (r.form101 && r.form101 !== "legacy") || r.id_card),
   [rows, activeOnly, q, cutoff, year]);
-  const state = (r: (typeof base)[number]): Show => (!r.miss.length ? "done" : r.none ? "none" : "part");
+  const state = (r: (typeof base)[number]): Show => (!r.miss.length && !r.later ? "done" : r.none ? "none" : "part");
   const num = (s: Show) => base.filter((r) => s === "all" || state(r) === s).length;
   const rank: Record<Show, number> = { part: 0, none: 1, done: 2, all: 3 };
   const view = base.filter((r) => show === "all" || state(r) === show)
     .sort((a, b) => rank[state(a)] - rank[state(b)] || (a.full_name || "").localeCompare(b.full_name || "", "he"));
-  const open101 = view.filter((r) => r.miss.length);
+  const open101 = view.filter((r) => r.miss.length || r.later);
   const missOf = (id: string) => { const r = next?.find((x) => x.user_id === id); return r ? docsMissing(r, years[0]) : null; };
+  const laterOf = (id: string) => { const r = next?.find((x) => x.user_id === id); return r ? taxLater(r, years[0]) : null; };
   const copyMissing = async () => {
-    const txt = open101.map((r) => `${r.full_name}${r.phone ? " " + r.phone : ""} · חסר: ${r.miss.join(", ")}`).join("\n");
+    const txt = open101.map((r) => `${r.full_name}${r.phone ? " " + r.phone : ""} · חסר: ${[...r.miss, ...(r.later ? [`אישור תיאום מס (עד ${r.later})`] : [])].join(", ")}`).join("\n");
     try { await navigator.clipboard.writeText(txt); setMsg(`📋 הועתקו ${open101.length} שמות, טלפונים ומה חסר לכל אחד/ת`); } catch { setErr("ההעתקה נכשלה"); }
   };
 
@@ -128,7 +133,7 @@ export default function AdminDocsClient() {
                   {d.status === "unverified"
                     ? <div className="small fw-semibold text-danger">🟠 לא זוהה אוטומטית, והעובד/ת ביקש/ה שתבדקו: {d.auto_note} עד האישור כאן אי אפשר לשבץ.</div>
                     : d.auto_note ? <div className="small text-success">🤖 {d.auto_note}</div> : null}
-                  {missOf(d.user_id) ? <div className="small">שנת {years[0]}: <Ready miss={missOf(d.user_id)!} year={years[0]} /></div> : null}
+                  {missOf(d.user_id) ? <div className="small">שנת {years[0]}: <Ready miss={missOf(d.user_id)!} later={laterOf(d.user_id)} year={years[0]} /></div> : null}
                 </div>
                 <div className="d-flex flex-wrap gap-2 align-items-start">
                   <Button variant="outline" onClick={() => open(d)}>👁️ פתיחת הקובץ</Button>
@@ -195,7 +200,7 @@ export default function AdminDocsClient() {
                   {d.reason ? ` · ${d.reason}` : ""}{d.status === "approved" && !d.reviewed_at && /לא נקרא/.test(d.auto_note ?? "") ? " · ⚠️ מספר הת״ז לא נקרא" : ""} · {d.reviewed_by_name || ""} {fmt(d.reviewed_at || d.created_at)}
                   {d.status === "approved" ? <button type="button" className="btn btn-link btn-sm py-0" onClick={() => open(d)}>👁️ פתיחה</button> : null}
                   {d.status === "approved" && !d.reviewed_at ? <button type="button" className="btn btn-link btn-sm py-0 text-danger" onClick={() => setUndo(undo === d.id ? "" : d.id)}>לפסול</button> : null}
-                  {missOf(d.user_id) ? <div>{d.full_name} · שנת {years[0]}: <Ready miss={missOf(d.user_id)!} year={years[0]} /></div> : null}
+                  {missOf(d.user_id) ? <div>{d.full_name} · שנת {years[0]}: <Ready miss={missOf(d.user_id)!} later={laterOf(d.user_id)} year={years[0]} /></div> : null}
                   {undo === d.id && d.status === "approved" ? (
                     <div className="d-flex gap-2 my-1">
                       <Input placeholder="סיבת הפסילה (נשלחת לעובד/ת במייל)" value={reason[d.id] || ""} onChange={(e) => setReason((x) => ({ ...x, [d.id]: e.target.value }))} />
@@ -236,7 +241,7 @@ export default function AdminDocsClient() {
                     {view.map((r) => (
                       <tr key={r.user_id}>
                         <td>{r.full_name} {r.employee_number ? <span className="small text-muted">#{r.employee_number}</span> : null}</td>
-                        <td style={{ minWidth: 190 }}><Ready miss={r.miss} year={year} /></td>
+                        <td style={{ minWidth: 190 }}><Ready miss={r.miss} later={r.later} year={year} /></td>
                         <td>{chip(r.form101)}</td>
                         <td>{chip(r.id_card)}</td>
                         <td>{r.tax_need === null ? "—" : r.tax_need ? `כן ${chip(r.tax_coord)}` : "לא"}</td>

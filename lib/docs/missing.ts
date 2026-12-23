@@ -11,9 +11,15 @@ export function docsMissing(r: R, year: number): string[] {
   };
   need(r.form101, `טופס 101 לשנת ${year}`, ["approved", "pending", "legacy"]);
   need(r.id_card, "צילום ת״ז", ["approved", "pending"]);
-  if (r.tax_need === null) out.push("תשובה על תיאום מס"); else if (r.tax_need) need(r.tax_coord, "אישור תיאום מס", ["approved", "pending"]);
+  if (r.tax_need === null) out.push("תשובה על תיאום מס"); else if (r.tax_need && !taxLater(r, year)) need(r.tax_coord, "אישור תיאום מס", ["approved", "pending"]);
   if (r.released_soldier === null) out.push("תשובה אם חייל/ת משוחרר/ת"); else if (r.released_soldier) need(r.discharge, "תעודת שחרור", ["approved", "pending"]);
   return out;
+}
+/** SQL 040: the approval for a year exists only from its January, so until 1 March it does not block. "28.2.2027" while it is only expected later */
+export function taxLater(r: Pick<YearRow, "tax_need" | "tax_coord">, year: number, now = new Date()): string | null {
+  if (!r.tax_need || r.tax_coord === "approved" || r.tax_coord === "pending" || now >= new Date(year, 2, 1)) return null;
+  const d = new Date(year, 2, 0);
+  return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`;
 }
 /** nothing at all was done yet */
 export const docsNone = (r: R) => !r.form101 && !r.id_card && r.tax_need === null && r.released_soldier === null;

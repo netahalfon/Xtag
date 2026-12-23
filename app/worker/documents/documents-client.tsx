@@ -18,6 +18,7 @@ import { prepareAndCheck, type CheckResult } from "@/lib/docs/check";
 const ACCEPT = "image/*,application/pdf";
 type Doubt = { key: string; kind: DocKind; year: number | null; file: File; check: CheckResult };
 
+const day = (iso: string) => iso.split("-").reverse().map(Number).join(".");
 const fmt = (iso: string) => new Date(iso).toLocaleDateString("he-IL", { day: "numeric", month: "numeric", year: "2-digit" });
 
 function latest(docs: MyDoc[], kind: DocKind, year: number | null): MyDoc | null {
@@ -127,6 +128,8 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
         <div className="alert alert-danger">⛔ חסרים מסמכים לשנת {st.tax_year}. בלעדיהם אי אפשר לבקש שיבוץ או להשתבץ לאירועים מ-{st.enforce_from.split("-").reverse().map(Number).join(".")}. קובץ תקין מאושר מיד.</div>
       ) : done ? (
         <div className="alert alert-success">✅ כל המסמכים הועלו. תודה!</div>
+      ) : st.tax_due && st.missing.length === 1 ? (
+        <div className="alert alert-success">✅ אפשר להשתבץ. נשאר רק אישור תיאום מס לשנת {st.tax_year}, עד {day(st.tax_due)}.</div>
       ) : (
         <div className="alert alert-warning">⚠️ חסר טופס 101 לשנת {st.year}. להשלים כאן.</div>
       )}
@@ -197,6 +200,12 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
                   <div className="fw-semibold">אישור תיאום מס {st.tax_year}</div>
                   <StatusLine doc={d} />
                 </div>
+                {st.tax_due ? (
+                  <div className="alert alert-info small my-2">
+                    רשות המסים נותנת אישור רק לשנה הנוכחית, ולכן אישור ל-{st.tax_year} אפשר להוציא רק מינואר {st.tax_year}, <a href="https://www.gov.il/he/service/tax-coordination-online" target="_blank" rel="noreferrer">באתר רשות המסים ↗</a>.
+                    <br /><b>בינתיים אפשר להשתבץ כרגיל לאירועים עד {day(st.tax_due)}.</b> אחרי התאריך הזה צריך שהאישור יהיה כאן.
+                  </div>
+                ) : null}
                 {!d || open(d) ? (
                   <><FilePick accept={ACCEPT} label={`📤 העלאת אישור תיאום מס ${st.tax_year}`} busy={busy === "tax_coord" + st.tax_year} step={step} off={busy !== null}
                     small={!!d && (d.status === "pending" || d.status === "approved")} onPick={(f) => pick("tax_coord", st.tax_year, f)} />{doubtBox("tax_coord" + st.tax_year)}</>
