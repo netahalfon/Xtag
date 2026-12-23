@@ -63,7 +63,8 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
     try {
       if (kind === "form101" && idNumber.length !== 9) throw new Error("חסר מספר תעודת זהות בפרופיל. לעדכן בפרופיל ואז להעלות.");
       const { file, check } = await prepareAndCheck(kind, files, { year, idNumber });
-      if (check.ok) await send(kind, year, file, check);
+      // 23.12: an ID card whose number was not read goes to the office at once. The worker did nothing wrong and is not refused
+      if (check.ok || check.office) await send(kind, year, file, check);
       else { setDoubt({ key, kind, year, file, check }); setRefused((x) => ({ ...x, [key]: (x[key] ?? 0) + 1 })); logTry(kind, year, check.reason); }
     } catch (e: any) { setErr(e.message); logTry(kind, year, e.message); window.scrollTo({ top: 0, behavior: "smooth" }); }
     finally { setBusy(null); setStep(""); }
@@ -83,7 +84,8 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
     setSt(await docsSubmitAction(kind, year, path, check.ok, check.note));
     setDoubt(null);
     const what = `${KIND_LABEL[kind]}${year ? " " + year : ""}`;
-    setMsg(check.ok ? `✅ ${what} נבדק ואושר.` : `🟠 ${what} נשלח למשרד. הוא ייחשב רק אחרי שהמשרד יאשר אותו.`);
+    setMsg(check.office ? "🟠 צילום תעודת הזהות הועלה ונשלח לבדיקת המשרד, כי מספר הזהות לא נקרא בצילום. רוצה אישור מיד? אפשר לצלם שוב מקרוב, באור טוב ובלי השתקפות, ולהעלות."
+      : check.ok ? `✅ ${what} נבדק ואושר.` : `🟠 ${what} נשלח למשרד. הוא ייחשב רק אחרי שהמשרד יאשר אותו.`);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const sendAnyway = async () => {

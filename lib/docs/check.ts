@@ -3,8 +3,12 @@
 // "ok" = recognised → approved at once, nobody has to look (22.12 evening, Tamuz). Otherwise it is refused with the reason BEFORE the upload;
 // only after a second refusal the worker may send it to the office → status "unverified":
 // it does not count (still no assignments) until the office opens it and approves.
+// 23.12 (Tamuz): an ID card is approved by itself only when the worker's own ID number was read in it. Not read, even in a second, digits-only
+// reading → it goes straight to the office ("office"), without refusing the worker.
 export type CheckKind = "form101" | "id_card" | "discharge" | "tax_coord";
-export type CheckResult = { ok: boolean; reason: string; note: string; years?: number[] };
+export type CheckResult = { ok: boolean; reason: string; note: string; years?: number[]; office?: boolean };
+/** what an ID card is filed with when its number could not be read. SQL 041 looks for "לא נקרא" too, so an old open page cannot skip it */
+export const ID_UNREAD = "זוהתה תעודת זהות, אבל מספר הת״ז לא נקרא";
 
 const BASE = "/doccheck";
 export const MAX_BYTES = 10 * 1024 * 1024;
@@ -235,6 +239,50 @@ async function yearFromPicture(c: HTMLCanvasElement): Promise<number> {
   return votes.length && votes.every((v) => v === votes[0]) ? votes[0] : 0; // two different readings = not sure
 }
 
+/** an ID card whose number was not read with the rest of the text: read only the digits, enlarged and in strong grey.
+    (Hebrew reading often puts the last digit first, "2 12345678", so a perfectly clear number did not match.)
+    Every digit must match (brothers and sisters can have nearly the same number). Never longer than about 30 seconds */
+async function idFromPicture(canvases: (() => Promise<HTMLCanvasElement>)[], idNumber: string): Promise<boolean> {
+  const w = await loadTess(), until = Date.now() + 30000;
+  try {
+    const tries: [number, number, string, number][] = [[0, 2400, "11", 1.6], [0, 1700, "11", 1], [0, 2400, "6", 1.6]];
+    const sideways: typeof tries = [[90, 2400, "11", 1.6], [270, 2400, "11", 1.6], [180, 2400, "11", 1.6]]; // the words can be read sideways, the digits cannot
+    for (const round of [tries, sideways]) for (const get of canvases) {
+      const upright = await get();
+      for (const [deg, side, psm, contrast] of round) {
+        if (Date.now() > until) return false;
+        const c = turned(upright, deg);
+        const s = side / Math.max(c.width, c.height);
+        const o = document.createElement("canvas"); o.width = Math.round(c.width * s); o.height = Math.round(c.height * s);
+        const g = o.getContext("2d")!;
+        g.imageSmoothingQuality = "high"; g.drawImage(c, 0, 0, o.width, o.height);
+        strongGrey(g, o.width, o.height, contrast);
+        await w.setParameters({ tessedit_char_whitelist: "0123456789", tessedit_pageseg_mode: psm });
+        const { data } = await w.recognize(o);
+        o.width = o.height = 0;
+        // line by line: digits of two different lines must not make up a number
+        if (data.text.split("\n").some((l: string) => hasId(l, idNumber))) return true;
+      }
+    }
+    return false;
+  } finally { await w.setParameters({ tessedit_char_whitelist: "", tessedit_pageseg_mode: "3" }); }
+}
+function strongGrey(g: CanvasRenderingContext2D, w: number, h: number, k: number) {
+  const d = g.getImageData(0, 0, w, h), a = d.data;
+  let sum = 0;
+  for (let i = 0; i < a.length; i += 4) sum += a[i] = a[i] * 0.3 + a[i + 1] * 0.59 + a[i + 2] * 0.11;
+  const mid = sum / (a.length / 4);
+  for (let i = 0; i < a.length; i += 4) a[i] = a[i + 1] = a[i + 2] = mid + (a[i] - mid) * k; // the array itself cuts to 0–255
+  g.putImageData(d, 0, 0);
+}
+/** a recognised ID card: approved only with the worker's own number in it, otherwise the office compares */
+async function finishId(r: CheckResult, canvases: (() => Promise<HTMLCanvasElement>)[], idNumber: string): Promise<CheckResult> {
+  if (r.note.includes("כולל מספר")) return r;
+  let read = false;
+  try { read = !!idNumber && await idFromPicture(canvases, idNumber); } catch (e) { console.warn("id number:", e); }
+  return read ? { ...r, note: "זוהה אוטומטית, כולל מספר ת״ז" } : { ...r, ok: false, office: true, reason: ID_UNREAD + ".", note: ID_UNREAD };
+}
+
 /** a recognised 101 is accepted only with a readable, correct tax year and both pages */
 async function finish101(r: CheckResult, count: number, canvas: () => Promise<HTMLCanvasElement>, year: number | null): Promise<CheckResult> {
   const bad = (reason: string): CheckResult => ({ ok: false, reason, note: reason });
@@ -250,7 +298,7 @@ async function readPages(kind: CheckKind, pages: Page[], opt: { year: number | n
   let best: CheckResult | null = null;
   if (heKey(typed).length >= 40 || heKey([...typed].reverse().join("")).length >= 40) {
     best = judge(kind, typed, { ...opt, digital: true });
-    if (best.ok) return kind === "form101" ? finish101(best, count, pages[0].canvas, opt.year) : best;
+    if (best.ok) return kind === "form101" ? finish101(best, count, pages[0].canvas, opt.year) : kind === "id_card" ? finishId(best, pages.slice(0, 3).map((p) => p.canvas), opt.idNumber) : best;
     if (best.reason.startsWith(WRONG_YEAR)) return best; // the year was read as text: no need to look at the picture
   }
   // a scan or a photo: read the picture; when it does not look right, try it turned
@@ -262,7 +310,8 @@ async function readPages(kind: CheckKind, pages: Page[], opt: { year: number | n
       seen += "\n" + data.text;
       const r = judge(kind, seen, { ...opt, digital: false });
       if (r.ok && !(best && best.reason.startsWith("הטופס נראה ריק")))
-        return kind === "form101" ? finish101(r, count, async () => turned(await p.canvas(), deg), opt.year) : r;
+        return kind === "form101" ? finish101(r, count, async () => turned(await p.canvas(), deg), opt.year)
+          : kind === "id_card" ? finishId(r, pages.slice(0, 3).map((x) => async () => turned(await x.canvas(), deg)), opt.idNumber) : r;
       if (!best || best.reason.startsWith("לא ")) best = r;
     }
     if (best && !best.reason.startsWith("לא ")) break; // read well enough to know what it is
@@ -317,8 +366,8 @@ export async function prepareAndCheck(kind: CheckKind, files: File[], opt: { yea
   }
   const cant: CheckResult = { ok: false, reason: "לא הצלחנו לבדוק את הקובץ במכשיר הזה.", note: "הבדיקה האוטומטית לא רצה במכשיר של העובד/ת" };
   let check = cant;
-  if (pages.length) { try { check = await withTimeout(readPages(kind, pages, opt, pdf ? pdf.numPages : pages.length), 90000); } catch (e) { console.warn("doc check:", e); } }
-  if (pdf && check.ok) { try { bytes = (await withTimeout(shrinkScan(pdf, bytes.length), 30000)) ?? bytes; } catch (e) { console.warn("doc shrink:", e); } } // any problem → the original
+  if (pages.length) { try { check = await withTimeout(readPages(kind, pages, opt, pdf ? pdf.numPages : pages.length), kind === "id_card" ? 130000 : 90000); } catch (e) { console.warn("doc check:", e); } }
+  if (pdf && (check.ok || check.office)) { try { bytes = (await withTimeout(shrinkScan(pdf, bytes.length), 30000)) ?? bytes; } catch (e) { console.warn("doc shrink:", e); } } // any problem → the original
   const file = new File([bytes as BlobPart], "doc.pdf", { type: "application/pdf" });
   try { await pdf?.destroy(); } catch { /* nothing to free */ }
   return { file, check };

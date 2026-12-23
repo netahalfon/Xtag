@@ -4,6 +4,7 @@
 // The office reviews every file (approve / reject + reason). Every rule lives in the RPCs (scripts/035); here: calls + one mail.
 import { createClient } from "@/lib/supabase/server";
 import { sendEmail, workersDesk } from "@/lib/email/mailer";
+import { remindMail } from "./remind";
 
 export type DocKind = "form101" | "id_card" | "discharge" | "tax_coord";
 export type DocStatus = "pending" | "unverified" | "approved" | "rejected" | "replaced" | "legacy";
@@ -26,6 +27,8 @@ export type YearRow = {
 
 /** 22.12: a file the browser check refused and that was not sent (only the reason is kept) */
 export type TryRow = { id: number; kind: DocKind; tax_year: number | null; reason: string; created_at: string; full_name: string; phone: string | null; times: number };
+/** 23.12: someone who still has something to do. next_event = already on an event that needs the documents */
+export type RemindRow = { user_id: string; asked: string[]; has_email: boolean; next_event: string | null; last_at: string | null; times: number; recent: boolean };
 export type DocsExtra = { old: QueueDoc[]; tries: TryRow[] };
 
 const KIND_LABEL: Record<DocKind, string> = { form101: "טופס 101", id_card: "צילום תעודת זהות", discharge: "תעודת שחרור", tax_coord: "אישור תיאום מס" };
@@ -39,6 +42,7 @@ function he(msg: string) {
     [/too many uploads/, "יותר מדי העלאות היום. לנסות מחר או לפנות למשרד."],
     [/answer required/, "צריך לבחור כן או לא."],
     [/reason required/, "חובה לכתוב סיבה לדחייה."],
+    [/bad list/, "רשימת השליחה לא תקינה. לרענן ולנסות שוב."],
     [/already approved/, "כבר יש מסמך מאושר. קובץ שלא זוהה לא מחליף אותו."],
     [/year taken/, "כבר יש לעובד/ת טופס 101 לשנה הזאת. לרענן ולבדוק."],
     [/not pending/, "המסמך כבר טופל. לרענן."],
@@ -128,6 +132,34 @@ async function docsDecideAction_(id: string, approve: boolean, reason: string): 
   return docsQueueAction_();
 }
 
+// ── reminders (SQL 041) ───────────────────────────────────────────────────────
+async function docsRemindListAction_(): Promise<RemindRow[]> {
+  return (await rpc<RemindRow[]>("docs_admin_remind")) ?? [];
+}
+/** up to 5 people a call (the page calls again and again): one personal mail each. Answers go to clientops */
+async function docsRemindSendAction_(ids: string[]): Promise<{ sent: string[]; failed: string[]; error: string }> {
+  const list = await rpc<{ reminder: number; user_id: string; asked: string[]; email: string; full_name: string | null; next_event: string | null }[]>("docs_admin_remind_take", { p_ids: ids });
+  const res = await Promise.all(list.map(async (p) => {
+    const m = remindMail(p.full_name, p.asked, p.next_event, site());
+    return { ...p, ...(await sendEmail(p.email, m.subject, m.text, workersDesk())) };
+  }));
+  const bad = res.filter((r) => !r.ok);
+  if (bad.length) await rpc("docs_admin_remind_failed", { p_ids: bad.map((b) => b.reminder) });
+  return { sent: res.filter((r) => r.ok).map((r) => r.user_id), failed: bad.map((b) => b.user_id), error: bad[0]?.error ?? "" };
+}
+/** the same mail with sample content, only to the admin who asks */
+async function docsRemindTestAction_(): Promise<string> {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user?.email) throw new Error("אין מייל לחשבון שלך.");
+  await rpc("docs_admin_remind"); // admins only
+  const y = new Date().getFullYear() + (new Date().getMonth() === 11 ? 1 : 0);
+  const m = remindMail("דוגמה", [`form101:${y}`, "id_card", "tax", "soldier"], null, site());
+  const r = await sendEmail(user.email, "[ניסיון] " + m.subject, m.text, workersDesk());
+  if (!r.ok) throw new Error("המייל לא נשלח: " + r.error);
+  return user.email;
+}
+
 // ---- production hides thrown messages from server actions → every action RETURNS its error (see actions.ts)
 type ActErr = { __error: string };
 async function guard<T>(f: () => Promise<T>): Promise<T | ActErr> {
@@ -140,6 +172,9 @@ export async function docsSubmitAction(...a: Parameters<typeof docsSubmitAction_
 export async function docsLogTryAction(...a: Parameters<typeof docsLogTryAction_>) { return guard(() => docsLogTryAction_(...a)); }
 export async function docsExtraAction() { return guard(() => docsExtraAction_()); }
 export async function docsFormYearAction(...a: Parameters<typeof docsFormYearAction_>) { return guard(() => docsFormYearAction_(...a)); }
+export async function docsRemindListAction() { return guard(() => docsRemindListAction_()); }
+export async function docsRemindSendAction(...a: Parameters<typeof docsRemindSendAction_>) { return guard(() => docsRemindSendAction_(...a)); }
+export async function docsRemindTestAction() { return guard(() => docsRemindTestAction_()); }
 export async function docsQueueAction() { return guard(() => docsQueueAction_()); }
 export async function docsYearAction(...a: Parameters<typeof docsYearAction_>) { return guard(() => docsYearAction_(...a)); }
 export async function docsUrlAction(...a: Parameters<typeof docsUrlAction_>) { return guard(() => docsUrlAction_(...a)); }

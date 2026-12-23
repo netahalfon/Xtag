@@ -6,6 +6,8 @@
 //   📁 (22.12) December forms: the old upload filed every 101 under the current year; the office says which year it is.
 //   🆘 (22.12) who chose a file that was refused and sent nothing since, and why.
 //   ✅ (23.12) next to every worker: all done, or what is still missing. One approved document is not "finished".
+//   🪪 (23.12) an ID card whose number was not read: the office compares it with the number in the profile.
+//   📧 (23.12) one personal reminder to everyone who still has something to do (reminders.tsx).
 //   📅 שנה — who has a 101 for the year (+ ID + discharge), active workers first; copy the missing list for WhatsApp.
 import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -15,10 +17,13 @@ import {
   docsDecideAction, docsExtraAction, docsFormYearAction, docsQueueAction, docsUrlAction, docsYearAction, KIND_LABEL, STATUS_LABEL,
   type DocsExtra, type DocStatus, type QueueDoc, type YearRow,
 } from "@/lib/docs/actions";
+import Reminders from "./reminders";
 import { docsMissing, docsNone, taxLater } from "@/lib/docs/missing";
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
-const REASONS = ["הקובץ הוא לא טופס 101", "הטופס לא חתום", "חסרים סעיפים בטופס", "טופס של שנה אחרת", "התמונה לא ברורה", "חסר ספח", "זה לא המסמך הנכון"];
+/** an ID card, but the number was not read ("לא נקרא"): approved by itself until 23.12, waits for the office since then */
+const noNumber = (d: QueueDoc) => d.kind === "id_card" && !d.reviewed_at && /לא נקרא/.test(d.auto_note ?? "");
+const REASONS = ["מספר הת״ז בצילום לא תואם לפרופיל", "הקובץ הוא לא טופס 101", "הטופס לא חתום", "חסרים סעיפים בטופס", "טופס של שנה אחרת", "התמונה לא ברורה", "חסר ספח", "זה לא המסמך הנכון"];
 type Show = "all" | "part" | "none" | "done";
 /** the line that answers "can this worker be assigned?" */
 function Ready({ miss, year, later }: { miss: string[]; year: number; later?: string | null }) {
@@ -36,7 +41,7 @@ const chip = (s: DocStatus | null) =>
 export default function AdminDocsClient() {
   const now = new Date();
   const years = now.getMonth() === 11 ? [now.getFullYear() + 1, now.getFullYear()] : [now.getFullYear()];
-  const [tab, setTab] = useState<"queue" | "year">("queue");
+  const [tab, setTab] = useState<"queue" | "year" | "remind">("queue");
   const [queue, setQueue] = useState<QueueDoc[] | null>(null);
   const [extra, setExtra] = useState<DocsExtra>({ old: [], tries: [] });
   const [year, setYear] = useState(years[0]);
@@ -64,8 +69,8 @@ export default function AdminDocsClient() {
   useEffect(() => { if (queue) loadNext(); }, [queue]); // again after every decision
   useEffect(() => { if (tab === "year") loadYear(year); }, [tab, year]);
 
-  const pending = (queue ?? []).filter((d) => d.status === "pending" || d.status === "unverified");
-  const recent = (queue ?? []).filter((d) => d.status !== "pending" && d.status !== "unverified");
+  const pending = (queue ?? []).filter((d) => d.status === "pending" || d.status === "unverified" || noNumber(d));
+  const recent = (queue ?? []).filter((d) => d.status !== "pending" && d.status !== "unverified" && !noNumber(d));
 
   const open = async (d: QueueDoc) => {
     const w = window.open("", "_blank"); // opened now, or the browser blocks the pop-up after the await
@@ -116,11 +121,12 @@ export default function AdminDocsClient() {
       <div className="d-flex gap-2 mb-3">
         <Button variant={tab === "queue" ? "default" : "outline"} onClick={() => setTab("queue")}>🔎 לבדיקה ({pending.length})</Button>
         <Button variant={tab === "year" ? "default" : "outline"} onClick={() => setTab("year")}>📅 מצב לפי שנה</Button>
+        <Button variant={tab === "remind" ? "default" : "outline"} onClick={() => setTab("remind")}>📧 תזכורות</Button>
       </div>
       {err ? <div className="alert alert-danger">{err}</div> : null}
       {msg ? <div className="alert alert-success">{msg}</div> : null}
 
-      {tab === "queue" ? (
+      {tab === "remind" ? <Reminders rows={next} year={years[0]} /> : tab === "queue" ? (
         <>
           {queue === null ? "טוען…" : pending.length === 0 ? <div className="alert alert-light">אין חריגים לבדיקה 👌</div> : null}
           {pending.map((d) => (
@@ -130,14 +136,17 @@ export default function AdminDocsClient() {
                   <div className="fw-semibold">{d.full_name} {d.employee_number ? <span className="text-muted">#{d.employee_number}</span> : null}</div>
                   <div>{KIND_LABEL[d.kind]}{d.tax_year ? ` לשנת ${d.tax_year}` : ""} {d.kind === "discharge" ? "🎖️" : ""}</div>
                   <div className="small text-muted">הועלה {fmt(d.created_at)}{d.id_number ? ` · ת״ז ${d.id_number}` : ""}</div>
-                  {d.status === "unverified"
+                  {noNumber(d)
+                    ? <div className="small fw-semibold text-danger">🪪 מספר הזהות לא נקרא בצילום. לפתוח ולוודא שכתוב בו <span dir="ltr">{d.id_number || "(אין מספר בפרופיל)"}</span>.{" "}
+                        {d.status === "approved" ? "התעודה כבר אושרה אוטומטית ונחשבת, עד שתחליטו." : "עד האישור כאן אי אפשר לשבץ."}</div>
+                    : d.status === "unverified"
                     ? <div className="small fw-semibold text-danger">🟠 לא זוהה אוטומטית, והעובד/ת ביקש/ה שתבדקו: {d.auto_note} עד האישור כאן אי אפשר לשבץ.</div>
                     : d.auto_note ? <div className="small text-success">🤖 {d.auto_note}</div> : null}
                   {missOf(d.user_id) ? <div className="small">שנת {years[0]}: <Ready miss={missOf(d.user_id)!} later={laterOf(d.user_id)} year={years[0]} /></div> : null}
                 </div>
                 <div className="d-flex flex-wrap gap-2 align-items-start">
                   <Button variant="outline" onClick={() => open(d)}>👁️ פתיחת הקובץ</Button>
-                  <Button disabled={busy} onClick={() => decide(d, true)}>✅ אישור</Button>
+                  <Button disabled={busy} onClick={() => decide(d, true)}>{noNumber(d) ? "✅ המספר תואם, לאשר" : "✅ אישור"}</Button>
                   {d.kind === "form101" ? years.filter((y) => y !== d.tax_year).map((y) => (
                     <Button key={y} variant="outline" disabled={busy} onClick={() => setFormYear(d, y)}>זה טופס {y}, לאשר לשנת {y}</Button>
                   )) : null}
@@ -197,7 +206,7 @@ export default function AdminDocsClient() {
               {recent.map((d) => (
                 <div key={d.id} className="small border-bottom py-2">
                   {d.status === "approved" && !d.reviewed_at ? "🤖 אושר אוטומטית" : STATUS_LABEL[d.status]} · {d.full_name} · {KIND_LABEL[d.kind]}{d.tax_year ? ` ${d.tax_year}` : ""}
-                  {d.reason ? ` · ${d.reason}` : ""}{d.status === "approved" && !d.reviewed_at && /לא נקרא/.test(d.auto_note ?? "") ? " · ⚠️ מספר הת״ז לא נקרא" : ""} · {d.reviewed_by_name || ""} {fmt(d.reviewed_at || d.created_at)}
+                  {d.reason ? ` · ${d.reason}` : ""}{d.kind !== "id_card" && d.status === "approved" && !d.reviewed_at && /לא נקרא/.test(d.auto_note ?? "") ? " · ⚠️ מספר הת״ז לא נקרא" : ""} · {d.reviewed_by_name || ""} {fmt(d.reviewed_at || d.created_at)}
                   {d.status === "approved" ? <button type="button" className="btn btn-link btn-sm py-0" onClick={() => open(d)}>👁️ פתיחה</button> : null}
                   {d.status === "approved" && !d.reviewed_at ? <button type="button" className="btn btn-link btn-sm py-0 text-danger" onClick={() => setUndo(undo === d.id ? "" : d.id)}>לפסול</button> : null}
                   {missOf(d.user_id) ? <div>{d.full_name} · שנת {years[0]}: <Ready miss={missOf(d.user_id)!} later={laterOf(d.user_id)} year={years[0]} /></div> : null}
