@@ -8,6 +8,7 @@
 export type CheckKind = "form101" | "id_card" | "discharge" | "tax_coord";
 export type CheckResult = { ok: boolean; reason: string; note: string; years?: number[]; office?: boolean };
 /** what an ID card is filed with when its number could not be read. SQL 041 looks for "לא נקרא" too, so an old open page cannot skip it */
+export const FORM_UNREAD = "זוהה טופס 101, אבל הכתב בו לא נקרא";
 export const ID_UNREAD = "זוהתה תעודת זהות, אבל מספר הת״ז לא נקרא";
 
 const BASE = "/doccheck";
@@ -88,9 +89,10 @@ export function judge(kind: CheckKind, text: string, o: { year: number | null; i
   }
   const ys = [...taxYears(t), ...taxYears(text)];
   if (o.year) {
-    if (ys.length && !ys.includes(o.year)) return bad(`${WRONG_YEAR} ${ys[0]}, וצריך ${LABEL[kind]} לשנת ${o.year}.`);
+    if (ys.length && !ys.includes(o.year)) return { ...bad(`${WRONG_YEAR} ${ys[0]}, וצריך ${LABEL[kind]} לשנת ${o.year}.`), years: ys };
   }
-  if (kind === "form101" && o.digital && !id) return bad("הטופס נראה ריק: מספר תעודת הזהות שלך לא מופיע בו. צריך למלא, לחתום ואז להעלות.");
+  // 27.12: a form filled with a finger or a pen on the phone (iPhone Markup, Samsung Notes) has only the PRINTED text as text; the writing is a drawing.
+  // It used to be refused as "empty" although it was full. Now: recognised, and the office glances at it.
   return { ok: true, reason: "", years: ys, note: id ? "זוהה אוטומטית, כולל מספר ת״ז" : "זוהה אוטומטית. מספר הת״ז לא נקרא, לבדוק שהוא של העובד/ת" };
 }
 
@@ -283,14 +285,21 @@ async function finishId(r: CheckResult, canvases: (() => Promise<HTMLCanvasEleme
   return read ? { ...r, note: "זוהה אוטומטית, כולל מספר ת״ז" } : { ...r, ok: false, office: true, reason: ID_UNREAD + ".", note: ID_UNREAD };
 }
 
-/** a recognised 101 is accepted only with a readable, correct tax year and both pages */
-async function finish101(r: CheckResult, count: number, canvas: () => Promise<HTMLCanvasElement>, year: number | null): Promise<CheckResult> {
+/** a recognised 101 needs both pages. Year and number read → approved. Not read → the office glances ("office"), the worker is not refused */
+async function finish101(r: CheckResult, count: number, canvas: () => Promise<HTMLCanvasElement>, year: number | null, digital: boolean): Promise<CheckResult> {
   const bad = (reason: string): CheckResult => ({ ok: false, reason, note: reason });
   if (count < 2) return bad("הועלה רק עמוד אחד. בטופס 101 יש שני עמודים, וצריך להעלות את שניהם יחד.");
-  if (!year || r.years?.includes(year)) return r;
-  const y = await yearFromPicture(await canvas());
-  if (!y) return bad(`זה טופס 101, אבל שנת המס בראש הטופס לא מולאה או לא קריאה. צריך לכתוב ${year} במשבצות "שנת המס" ולהעלות קובץ ברור.`);
-  return y === year ? r : bad(`${WRONG_YEAR} ${y}, וצריך טופס 101 לשנת ${year}.`);
+  const read = r.note.includes("כולל מספר");
+  const glance = (what: string): CheckResult => ({ ...r, ok: false, office: true, reason: what, note: what });
+  if (!year) return r;
+  // the number was not read either: nobody approves by machine a form that may be empty
+  if (r.years?.includes(year)) return read || !digital ? r : glance(`${FORM_UNREAD}: מספר הת״ז לא נקרא`);
+  let y = 0;
+  try { y = await yearFromPicture(await canvas()); } catch (e) { console.warn("form year:", e); }
+  if (y === year) return read || !digital ? r : glance(`${FORM_UNREAD}: מספר הת״ז לא נקרא`);
+  // handwriting is easily misread: only the year before or after is believed, anything else = not read
+  if (y === year - 1 || y === year + 1) return { ...bad(`${WRONG_YEAR} ${y}, וצריך טופס 101 לשנת ${year}.`), years: [y] };
+  return glance(`${FORM_UNREAD}: שנת המס לא נקראה`);
 }
 
 async function readPages(kind: CheckKind, pages: Page[], opt: { year: number | null; idNumber: string }, count: number): Promise<CheckResult> {
@@ -298,7 +307,7 @@ async function readPages(kind: CheckKind, pages: Page[], opt: { year: number | n
   let best: CheckResult | null = null;
   if (heKey(typed).length >= 40 || heKey([...typed].reverse().join("")).length >= 40) {
     best = judge(kind, typed, { ...opt, digital: true });
-    if (best.ok) return kind === "form101" ? finish101(best, count, pages[0].canvas, opt.year) : kind === "id_card" ? finishId(best, pages.slice(0, 3).map((p) => p.canvas), opt.idNumber) : best;
+    if (best.ok) return kind === "form101" ? finish101(best, count, pages[0].canvas, opt.year, true) : kind === "id_card" ? finishId(best, pages.slice(0, 3).map((p) => p.canvas), opt.idNumber) : best;
     if (best.reason.startsWith(WRONG_YEAR)) return best; // the year was read as text: no need to look at the picture
   }
   // a scan or a photo: read the picture; when it does not look right, try it turned
@@ -309,8 +318,8 @@ async function readPages(kind: CheckKind, pages: Page[], opt: { year: number | n
       const { data } = await w.recognize(turned(await p.canvas(), deg));
       seen += "\n" + data.text;
       const r = judge(kind, seen, { ...opt, digital: false });
-      if (r.ok && !(best && best.reason.startsWith("הטופס נראה ריק")))
-        return kind === "form101" ? finish101(r, count, async () => turned(await p.canvas(), deg), opt.year)
+      if (r.ok)
+        return kind === "form101" ? finish101(r, count, async () => turned(await p.canvas(), deg), opt.year, false)
           : kind === "id_card" ? finishId(r, pages.slice(0, 3).map((x) => async () => turned(await x.canvas(), deg)), opt.idNumber) : r;
       if (!best || best.reason.startsWith("לא ")) best = r;
     }

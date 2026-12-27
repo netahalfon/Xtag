@@ -63,6 +63,12 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
     try {
       if (kind === "form101" && idNumber.length !== 9) throw new Error("חסר מספר תעודת זהות בפרופיל. לעדכן בפרופיל ואז להעלות.");
       const { file, check } = await prepareAndCheck(kind, files, { year, idNumber });
+      // 27.12: a good form for the other open year, dropped in the wrong card: file it where it belongs instead of refusing it
+      const other = kind === "form101" && !check.ok && !check.office ? check.years?.find((y) => y !== year && (y === st?.year || y === st?.renew_year)) : undefined;
+      if (other) {
+        const again = await prepareAndCheck(kind, files, { year: other, idNumber });
+        if (again.check.ok || again.check.office) { await send(kind, other, again.file, again.check); return; }
+      }
       // 23.12: an ID card whose number was not read goes to the office at once. The worker did nothing wrong and is not refused
       if (check.ok || check.office) await send(kind, year, file, check);
       else { setDoubt({ key, kind, year, file, check }); setRefused((x) => ({ ...x, [key]: (x[key] ?? 0) + 1 })); logTry(kind, year, check.reason); }
@@ -84,7 +90,7 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
     setSt(await docsSubmitAction(kind, year, path, check.ok, check.note));
     setDoubt(null);
     const what = `${KIND_LABEL[kind]}${year ? " " + year : ""}`;
-    setMsg(check.office ? "🟠 צילום תעודת הזהות הועלה ונשלח לבדיקת המשרד, כי מספר הזהות לא נקרא בצילום. רוצה אישור מיד? אפשר לצלם שוב מקרוב, באור טוב ובלי השתקפות, ולהעלות."
+    setMsg(check.office ? `✅ ${what} התקבל, ואפשר להמשיך. המשרד יעבור עליו, ואם יהיה צורך בתיקון יישלח מייל.`
       : check.ok ? `✅ ${what} נבדק ואושר.` : `🟠 ${what} נשלח למשרד. הוא ייחשב רק אחרי שהמשרד יאשר אותו.`);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -98,9 +104,9 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
     <div className="alert alert-warning mt-2 mb-0">
       <div className="fw-semibold">❌ הקובץ לא התקבל ולא הועלה. {doubt.check.reason}</div>
       <div className="small mt-2">לתקן ולבחור קובץ בכפתור למעלה. קובץ תקין מאושר מיד.</div>
-      {(refused[key] ?? 0) >= 2 ? (
+      {(refused[key] ?? 0) >= 1 ? (
         <>
-          <div className="small my-2">ניסית שוב וזה באמת המסמך הנכון? אפשר לשלוח אותו לבדיקת המשרד, והוא ייחשב רק אחרי שיאשרו אותו.</div>
+          <div className="small my-2">זה באמת המסמך הנכון? אפשר לשלוח אותו לבדיקת המשרד, והוא ייחשב רק אחרי שיאשרו אותו.</div>
           <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={sendAnyway}>{busy === key ? "שולח…" : "זה המסמך הנכון, לשלוח למשרד"}</Button>
         </>
       ) : null}
