@@ -95,7 +95,7 @@ export function WorkerInquiriesClient({
           <Card className="border-orange-200 p-8 text-center">
             <MessageSquare className="mx-auto mb-3 h-10 w-10 text-orange-300" />
             <p className="text-black/60">
-              לא נשלחו פניות עדיין. לחצי על "פנייה חדשה" כדי להתחיל.
+              לא נשלחו פניות עדיין. ללחוץ על "פנייה חדשה" כדי להתחיל.
             </p>
           </Card>
         ) : (

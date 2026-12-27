@@ -50,6 +50,8 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
   const [doubt, setDoubt] = useState<Doubt | null>(null);
   const [refused, setRefused] = useState<Record<string, number>>({}); // how many times this document was refused in this visit
 
+  const [held, setHeld] = useState<{ key: string; files: File[] } | null>(null); // 27.12: page 1 of a 101, waiting for page 2
+
   const load = async () => {
     setErr("");
     try { setSt(await docsStatusAction()); } catch (e: any) { setErr(e.message); }
@@ -59,6 +61,12 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
   const pick = async (kind: DocKind, year: number | null, files: File[]) => {
     if (!files.length) return;
     const key = kind + (year ?? "");
+    // 27.12: a 101 has two pages, and a phone camera gives one photo at a time: keep the first and ask for the second
+    if (kind === "form101" && !files.some((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name))) {
+      files = [...(held?.key === key ? held.files : []), ...files];
+      if (files.length < 2) { setHeld({ key, files }); setErr(""); setMsg(""); setDoubt(null); return; }
+    }
+    setHeld(null);
     setBusy(key); setStep("בודקים את הקובץ… (עד דקה)"); setErr(""); setMsg(""); setDoubt(null);
     try {
       if (kind === "form101" && idNumber.length !== 9) throw new Error("חסר מספר תעודת זהות בפרופיל. לעדכן בפרופיל ואז להעלות.");
@@ -113,6 +121,14 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
     </div>
   );
 
+  const heldBox = (key: string) => held?.key !== key ? null : (
+    <div className="alert alert-info small mt-2 mb-0" role="status">
+      <b>✅ עמוד 1 נשמר.</b> עכשיו לצלם את עמוד 2, באותו כפתור.{" "}
+      <button type="button" className="btn btn-link btn-sm p-0 align-baseline" onClick={() => setHeld(null)}>להתחיל מחדש</button>
+    </div>
+  );
+  const formLabel = (key: string, label: string) => (held?.key === key ? "📷 צילום עמוד 2" : label);
+
   const setTax = async (v: boolean) => {
     setBusy("tax"); setErr("");
     try { setSt(await docsSetTaxCoordAction(v)); } catch (e: any) { setErr(e.message); } finally { setBusy(null); }
@@ -147,6 +163,7 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
       {years.map((y) => {
         const d = latest(st.docs, "form101", y);
         const needs = st.missing.includes(`form101:${y}`);
+        if (y < st.tax_year && !needs && !d) return null; // no work this year (SQL 045): only next year's form is needed
         return (
           <Card key={y} className="p-3 mb-3">
             <div className="d-flex justify-content-between align-items-start gap-2 flex-wrap">
@@ -158,14 +175,14 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
                 <ol className="small mt-2 mb-2">
                   <li>להוריד את הטופס הרשמי מאתר רשות המסים: <a href={FORM101_URL} target="_blank" rel="noreferrer">טופס 101 ↗</a></li>
                   <li>למלא <b>את כל הסעיפים</b> (כולל ילדים, הכנסות אחרות ונקודות זיכוי) ולחתום.</li>
-                  <li>להעלות כאן: קובץ PDF אחד, או צילום ברור של כל העמודים (אפשר לבחור כמה תמונות יחד).</li>
+                  <li>להעלות כאן: קובץ PDF אחד, או צילום ברור של שני העמודים, אחד אחרי השני או יחד.</li>
                 </ol>
-                <FilePick accept={ACCEPT} label={`📤 העלאת טופס 101 לשנת ${y} `} busy={busy === "form101" + y} step={step} off={busy !== null}
-                  onPick={(f) => pick("form101", y, f)} />{doubtBox("form101" + y)}
+                <FilePick accept={ACCEPT} label={formLabel("form101" + y, `📤 העלאת טופס 101 לשנת ${y} `)} busy={busy === "form101" + y} step={step} off={busy !== null}
+                  onPick={(f) => pick("form101", y, f)} />{heldBox("form101" + y)}{doubtBox("form101" + y)}
                 <div className="small text-muted mt-1">הטופס מתחלף כל שנה: ב-1 בינואר צריך למלא טופס חדש לשנה החדשה.</div>
               </>
             ) : d && open(d) ? (
-              <><FilePick accept={ACCEPT} label="📤 להחליף קובץ" small busy={busy === "form101" + y} step={step} off={busy !== null} onPick={(f) => pick("form101", y, f)} />{doubtBox("form101" + y)}</>
+              <><FilePick accept={ACCEPT} label={formLabel("form101" + y, "📤 להחליף קובץ")} small busy={busy === "form101" + y} step={step} off={busy !== null} onPick={(f) => pick("form101", y, f)} />{heldBox("form101" + y)}{doubtBox("form101" + y)}</>
             ) : null}
           </Card>
         );

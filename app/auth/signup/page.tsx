@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { fullId, signupErrorHe } from "@/lib/auth-errors";
 import { notifyTamuzNewEmployee } from "./actions";
 const bankNames = [
   'בנק יהב לעובדי המדינה בע"מ (מספר בנק - 4)',
@@ -129,9 +130,9 @@ export default function SignupPage() {
       return;
     }
 
-    const cleanedId = digitsOnly(idNumber);
+    const cleanedId = fullId(idNumber); // 27.12: a missing leading zero is completed
     if (!cleanedId || cleanedId.length !== 9 || !isIdValid(cleanedId)) {
-      setError("תעודת זהות לא תקינה");
+      setError("מספר תעודת הזהות לא תקין. לבדוק שכל הספרות נכונות, כולל ספרת הביקורת (האחרונה).");
       setIsLoading(false);
       return;
     }
@@ -187,8 +188,8 @@ export default function SignupPage() {
     const supabase = createClient();
 
     try {
-      const { error } = await supabase.auth.signUp({
-        email,
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
         password,
         options: {
           emailRedirectTo:
@@ -226,10 +227,16 @@ export default function SignupPage() {
         console.error("notifyTamuzNewEmployee failed:", notifyErr);
       }
 
-      alert("בדקי את האימייל כדי לאשר את החשבון!");
-      router.push("/auth/login");
+      // 27.12: accounts are confirmed at once, no mail is sent. Straight to the documents instead of "check your email"
+      if (data.session) {
+        window.location.assign("/worker/documents"); // a full load: router.push stayed on this page after the mail action (tested 27.12)
+      } else {
+        alert("החשבון נוצר. נשלח אליך מייל עם קישור לאישור. אחרי האישור אפשר להתחבר.");
+        router.push("/auth/login");
+      }
     } catch (error: unknown) {
-      setError(error instanceof Error ? error.message : "אירעה שגיאה");
+      console.error("signup:", error);
+      setError(signupErrorHe(error instanceof Error ? error.message : ""));
     } finally {
       setIsLoading(false);
     }
@@ -341,7 +348,7 @@ export default function SignupPage() {
                 disabled={isLoading}
                 style={{ direction: "ltr" }}
               />
-              <div className="form-text">9 ספרות בלבד</div>
+              <div className="form-text">9 ספרות, כולל ספרת ביקורת. אפס חסר בהתחלה יושלם לבד.</div>
             </div>
 
             {/* original password fields - unchanged */}
@@ -391,7 +398,7 @@ export default function SignupPage() {
                 onChange={(e) => setBankName(e.target.value)}
                 disabled={isLoading}
               >
-                <option value="">בחרי בנק</option>
+                <option value="">לבחור בנק</option>
                 {bankNames.map((bank) => (
                   <option key={bank} value={bank}>
                     {bank}
@@ -489,7 +496,7 @@ export default function SignupPage() {
 
             {/* 📄 08.12 (Tamuz): documents are uploaded after the first login (each one is checked by the office) */}
             <div className="alert alert-info small" role="note">
-              📄 אחרי אישור המייל וההתחברות הראשונה נבקש להעלות:
+              📄 מיד אחרי ההרשמה נבקש להעלות (אפשר גם אחר כך):
               <ul className="mb-0 mt-1">
                 <li>טופס 101 רשמי, ממולא וחתום (PDF)</li>
                 <li>צילום תעודת זהות כולל ספח</li>
@@ -537,7 +544,7 @@ export default function SignupPage() {
                     role="status"
                     aria-hidden="true"
                   ></span>
-                  יוצרת חשבון...
+                  יוצרים חשבון...
                 </>
               ) : (
                 "הרשמה"

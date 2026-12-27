@@ -166,10 +166,10 @@ export default function LoginPage() {
                     role="status"
                     aria-hidden="true"
                   ></span>
-                  מתחברת...
+                  מתחברים...
                 </>
               ) : (
-                "התחברי"
+                "התחברות"
               )}
             </button>
 
