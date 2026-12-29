@@ -14,7 +14,7 @@ const KINDS: [string, string, boolean][] = [
 ];
 const fmt = (d: string) => d.split("-").reverse().join(".");
 const draftKey = (id: string) => "xtag_debrief_" + id;
-const EMPTY: DebriefInput = { all_good: false, marks: {}, note: "", good: "" };
+const EMPTY: DebriefInput = { all_good: false, marks: {}, note: "", good: "", ideas: "" };
 
 function readDraft(id: string): DebriefInput | null {
   try { const s = localStorage.getItem(draftKey(id)); return s ? { ...EMPTY, ...JSON.parse(s) } : null; } catch { return null; }
@@ -25,7 +25,8 @@ function writeDraft(id: string, d: DebriefInput | null) {
 
 function ReportForm({ ev, onSaved, onClose }: { ev: DebriefEvent; onSaved: (list: DebriefEvent[]) => void; onClose: () => void }) {
   const [d, setD] = useState<DebriefInput>(() =>
-    readDraft(ev.roster_id) ?? (ev.mine ? { all_good: false, marks: ev.mine.marks, note: ev.mine.note ?? "", good: ev.mine.good ?? "" } : EMPTY));
+    readDraft(ev.roster_id) ?? (ev.mine ? { all_good: false, marks: ev.mine.marks, note: ev.mine.note ?? "", good: ev.mine.good ?? "", ideas: ev.mine.ideas ?? "" } : EMPTY));
+  const [fine, setFine] = useState(!!ev.mine?.all_good); // "all good" also asks what worked and what we could offer
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const change = (n: Partial<DebriefInput>) => { const x = { ...d, ...n }; setD(x); writeDraft(ev.roster_id, x); };
@@ -33,7 +34,7 @@ function ReportForm({ ev, onSaved, onClose }: { ev: DebriefEvent; onSaved: (list
   const send = async (allGood: boolean) => {
     setBusy(true); setErr("");
     try {
-      const r = await debriefSaveAction(ev.roster_id, allGood ? { ...d, all_good: true, marks: {} } : d);
+      const r = await debriefSaveAction(ev.roster_id, allGood ? { ...d, all_good: true, marks: {}, note: "" } : { ...d, all_good: false });
       if ("__error" in r) { setErr(r.__error); return; }
       writeDraft(ev.roster_id, null);
       onSaved(r);
@@ -43,10 +44,13 @@ function ReportForm({ ev, onSaved, onClose }: { ev: DebriefEvent; onSaved: (list
 
   return (
     <div className="space-y-4 border-t border-gray-200 pt-4">
-      {!marked && !d.note.trim() ? (
-        <Button type="button" disabled={busy} onClick={() => send(true)} className="h-12 w-full bg-slate-900 text-base hover:bg-slate-700">הכול עבר טוב</Button>
-      ) : null}
-      <fieldset>
+      <div className="grid grid-cols-2 gap-2">
+        {([[true, "הכול עבר טוב"], [false, "היה מה לשפר"]] as const).map(([v, label]) => (
+          <button key={label} type="button" aria-pressed={fine === v} onClick={() => setFine(v)}
+            className={`min-h-12 rounded-md border px-3 text-base ${fine === v ? "border-slate-900 bg-slate-900 text-white" : "border-gray-400 bg-white text-black"}`}>{label}</button>
+        ))}
+      </div>
+      {fine ? null : <><fieldset>
         <legend className="mb-2 font-semibold">מה קרה?</legend>
         <div className="flex flex-wrap gap-2">
           {KINDS.map(([k, label]) => {
@@ -70,14 +74,19 @@ function ReportForm({ ev, onSaved, onClose }: { ev: DebriefEvent; onSaved: (list
       <label className="block text-sm">במילים שלך
         <textarea rows={4} maxLength={1500} value={d.note} onChange={(e) => change({ note: e.target.value })}
           className="mt-1 w-full rounded-md border border-gray-300 bg-white p-3 text-base" />
+      </label></>}
+      <label className="block text-sm">מה עבד טוב, וכדאי לעשות שוב
+        <textarea rows={2} maxLength={500} value={d.good} onChange={(e) => change({ good: e.target.value })} placeholder="למשל: הכניסה זרמה, הלקוח החמיא לצוות"
+          className="mt-1 w-full rounded-md border border-gray-300 bg-white p-3 text-base" />
       </label>
-      <label className="block text-sm">מה עבד טוב
-        <Input maxLength={500} className="mt-1 h-11 text-base" value={d.good} onChange={(e) => change({ good: e.target.value })} />
+      <label className="block text-sm">מה אפשר להציע ללקוח לפעם הבאה
+        <textarea rows={2} maxLength={500} value={d.ideas} onChange={(e) => change({ ideas: e.target.value })} placeholder="משהו שראית באירוע ויכול לעזור. למשל: שלט הכוונה, עמדה ללא רשומים"
+          className="mt-1 w-full rounded-md border border-gray-300 bg-white p-3 text-base" />
       </label>
       <p className="text-sm text-gray-600">המטרה היא לתקן את התהליך, לא לחפש אשמים.</p>
       {err ? <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{err}</div> : null}
       <div className="flex items-center gap-4">
-        <Button type="button" disabled={busy || (!marked && !d.note.trim())} onClick={() => send(false)} className="h-12 flex-1 bg-orange-700 text-base hover:bg-orange-800">{busy ? "שולח…" : "שליחה"}</Button>
+        <Button type="button" disabled={busy || (!fine && !marked && !d.note.trim())} onClick={() => send(fine)} className="h-12 flex-1 bg-orange-700 text-base hover:bg-orange-800">{busy ? "שולח…" : "שליחה"}</Button>
         <button type="button" className="min-h-11 px-2 text-sm underline" onClick={onClose}>סגירה</button>
       </div>
     </div>

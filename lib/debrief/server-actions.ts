@@ -21,7 +21,7 @@ export async function debriefSaveAction(rosterId: string, d: DebriefInput): Prom
   try {
     const supabase = await createClient();
     const { data, error } = await supabase.rpc("debrief_save", {
-      p_roster: rosterId, p_all_good: d.all_good, p_marks: d.marks, p_note: d.note, p_good: d.good,
+      p_roster: rosterId, p_all_good: d.all_good, p_marks: d.marks, p_note: d.note, p_good: d.good, p_ideas: d.ideas,
     });
     if (error) { console.error("debrief_save:", error.message); return { __error: heError(error.message) }; }
     return (data ?? []) as DebriefEvent[];
