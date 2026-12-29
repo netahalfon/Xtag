@@ -29,6 +29,16 @@ export type YearRow = {
 export type TryRow = { id: number; kind: DocKind; tax_year: number | null; reason: string; created_at: string; full_name: string; phone: string | null; times: number };
 /** 23.12: someone who still has something to do. next_event = already on an event that needs the documents */
 export type RemindRow = { user_id: string; asked: string[]; has_email: boolean; next_event: string | null; last_at: string | null; times: number; recent: boolean };
+/** 29.12: one worker's card for the office (SQL 047) */
+export type CardDoc = {
+  id: string; kind: DocKind; tax_year: number | null; status: DocStatus; reason: string | null; auto_note: string | null; created_at: string;
+  reviewed_at: string | null; reviewed_by_name: string | null; uploaded_by_name: string | null;
+};
+export type WorkerCard = {
+  user_id: string; full_name: string; employee_number: number | null; phone: string | null; email: string | null; id_number: string; exempt: boolean;
+  year: number; tax_year: number; years: number[]; tax_need: boolean | null; released_soldier: boolean | null; missing: string[]; blocked: boolean;
+  docs: CardDoc[]; log: { id: number; what: "upload" | "remove" | "tax" | "soldier"; detail: string | null; by_name: string | null; at: string }[];
+};
 export type DocsExtra = { old: QueueDoc[]; tries: TryRow[] };
 
 const KIND_LABEL: Record<DocKind, string> = { form101: "טופס 101", id_card: "צילום תעודת זהות", discharge: "תעודת שחרור", tax_coord: "אישור תיאום מס" };
@@ -41,7 +51,7 @@ function he(msg: string) {
     [/file not uploaded/, "הקובץ לא עלה. לנסות שוב."],
     [/too many uploads/, "יותר מדי העלאות היום. לנסות מחר או לפנות למשרד."],
     [/answer required/, "צריך לבחור כן או לא."],
-    [/reason required/, "חובה לכתוב סיבה לדחייה."],
+    [/reason required/, "חובה לכתוב סיבה."],
     [/bad list/, "רשימת השליחה לא תקינה. לרענן ולנסות שוב."],
     [/already approved/, "כבר יש מסמך מאושר. קובץ שלא זוהה לא מחליף אותו."],
     [/year taken/, "כבר יש לעובד/ת טופס 101 לשנה הזאת. לרענן ולבדוק."],
@@ -132,6 +142,24 @@ async function docsDecideAction_(id: string, approve: boolean, reason: string): 
   return docsQueueAction_();
 }
 
+// ── one worker's card (SQL 047) ───────────────────────────────────────────────
+async function docsCardAction_(uid: string): Promise<WorkerCard> {
+  return await rpc<WorkerCard>("docs_admin_card", { p_uid: uid });
+}
+/** the file is already in storage (uploaded from the office's browser). Approved in the name of whoever uploaded it; no mail */
+async function docsCardSubmitAction_(uid: string, kind: DocKind, year: number | null, path: string, note: string): Promise<WorkerCard> {
+  await rpc("docs_admin_submit", { p_uid: uid, p_kind: kind, p_year: year, p_path: path, p_note: note });
+  return docsCardAction_(uid);
+}
+async function docsCardAnswerAction_(uid: string, what: "tax" | "soldier", value: boolean): Promise<WorkerCard> {
+  await rpc("docs_admin_answer", { p_uid: uid, p_what: what, p_value: value });
+  return docsCardAction_(uid);
+}
+async function docsCardRemoveAction_(uid: string, id: string, reason: string): Promise<WorkerCard> {
+  await rpc("docs_admin_remove", { p_id: id, p_reason: reason });
+  return docsCardAction_(uid);
+}
+
 // ── reminders (SQL 041) ───────────────────────────────────────────────────────
 async function docsRemindListAction_(): Promise<RemindRow[]> {
   return (await rpc<RemindRow[]>("docs_admin_remind")) ?? [];
@@ -179,3 +207,7 @@ export async function docsQueueAction() { return guard(() => docsQueueAction_())
 export async function docsYearAction(...a: Parameters<typeof docsYearAction_>) { return guard(() => docsYearAction_(...a)); }
 export async function docsUrlAction(...a: Parameters<typeof docsUrlAction_>) { return guard(() => docsUrlAction_(...a)); }
 export async function docsDecideAction(...a: Parameters<typeof docsDecideAction_>) { return guard(() => docsDecideAction_(...a)); }
+export async function docsCardAction(...a: Parameters<typeof docsCardAction_>) { return guard(() => docsCardAction_(...a)); }
+export async function docsCardSubmitAction(...a: Parameters<typeof docsCardSubmitAction_>) { return guard(() => docsCardSubmitAction_(...a)); }
+export async function docsCardAnswerAction(...a: Parameters<typeof docsCardAnswerAction_>) { return guard(() => docsCardAnswerAction_(...a)); }
+export async function docsCardRemoveAction(...a: Parameters<typeof docsCardRemoveAction_>) { return guard(() => docsCardRemoveAction_(...a)); }

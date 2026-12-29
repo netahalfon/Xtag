@@ -109,6 +109,7 @@ export function WorkerDetails({
             </Button>
             <h1 className="text-3xl font-bold text-black">פרטי עובד</h1>
           </div>
+          <a className="btn btn-outline-secondary ms-auto me-2" href={`/admin/documents?worker=${user.id}`}>📄 מסמכים</a>
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <Button

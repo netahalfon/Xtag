@@ -8,6 +8,7 @@
 //   ✅ (23.12) next to every worker: all done, or what is still missing. One approved document is not "finished".
 //   🪪 (23.12) an ID card whose number was not read: the office compares it with the number in the profile.
 //   📧 (23.12) one personal reminder to everyone who still has something to do (reminders.tsx).
+//   👤 (29.12) a click on a name opens the worker's card: all files, upload for them, answers (worker-card.tsx). /admin/documents?worker=<id>
 //   📅 שנה — who has a 101 for the year (+ ID + discharge), active workers first; copy the missing list for WhatsApp.
 import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -18,6 +19,7 @@ import {
   type DocsExtra, type DocStatus, type QueueDoc, type YearRow,
 } from "@/lib/docs/actions";
 import Reminders from "./reminders";
+import WorkerCardView from "./worker-card";
 import { docsMissing, docsNone, taxLater } from "@/lib/docs/missing";
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -55,6 +57,13 @@ export default function AdminDocsClient() {
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState(""); // an automatically approved file the office wants to refuse
   const [reason, setReason] = useState<Record<string, string>>({});
+
+  const [card, setCard] = useState(""); // the worker whose card is open
+  const nameLink = (id: string, name: string) => (
+    <button type="button" className="btn btn-link p-0 fw-semibold align-baseline text-end" title="כל המסמכים של העובד/ת" onClick={() => { setCard(id); setErr(""); setMsg(""); window.scrollTo(0, 0); }}>{name || "ללא שם"}</button>
+  );
+  const closeCard = () => { setCard(""); window.history.replaceState(null, "", window.location.pathname); loadQueue(); if (tab === "year") loadYear(year); };
+  useEffect(() => { const w = new URLSearchParams(window.location.search).get("worker"); if (w && /^[0-9a-f-]{36}$/.test(w)) setCard(w); }, []);
 
   const loadQueue = async () => {
     try { setQueue(await docsQueueAction()); } catch (e: any) { setErr(e.message); setQueue([]); }
@@ -114,10 +123,12 @@ export default function AdminDocsClient() {
     try { await navigator.clipboard.writeText(txt); setMsg(`📋 הועתקו ${open101.length} שמות, טלפונים ומה חסר לכל אחד/ת`); } catch { setErr("ההעתקה נכשלה"); }
   };
 
+  if (card) return <div className="container py-4" dir="rtl" style={{ maxWidth: 760 }}><WorkerCardView key={card} userId={card} onBack={closeCard} /></div>;
+
   return (
     <div className="container py-4" dir="rtl" style={{ maxWidth: 1000 }}>
       <h2 className="mb-1">📄 מסמכי עובדים</h2>
-      <p className="text-muted mb-3">טופס 101 (הטופס הרשמי, חתום) לכל שנה · צילום תעודת זהות · תיאום מס ותעודת שחרור למי שצריך. קובץ תקין מאושר אוטומטית, וכאן מופיעים רק החריגים.</p>
+      <p className="text-muted mb-3">טופס 101 (הטופס הרשמי, חתום) לכל שנה · צילום תעודת זהות · תיאום מס ותעודת שחרור למי שצריך. קובץ תקין מאושר אוטומטית, וכאן מופיעים רק החריגים. <b>לחיצה על שם פותחת את כל המסמכים של העובד/ת</b>, כולל העלאה בשמו/ה.</p>
       <div className="d-flex gap-2 mb-3">
         <Button variant={tab === "queue" ? "default" : "outline"} onClick={() => setTab("queue")}>🔎 לבדיקה ({pending.length})</Button>
         <Button variant={tab === "year" ? "default" : "outline"} onClick={() => setTab("year")}>📅 מצב לפי שנה</Button>
@@ -133,7 +144,7 @@ export default function AdminDocsClient() {
             <Card key={d.id} className="p-3 mb-2">
               <div className="d-flex justify-content-between flex-wrap gap-2">
                 <div>
-                  <div className="fw-semibold">{d.full_name} {d.employee_number ? <span className="text-muted">#{d.employee_number}</span> : null}</div>
+                  <div className="fw-semibold">{nameLink(d.user_id, d.full_name)} {d.employee_number ? <span className="text-muted">#{d.employee_number}</span> : null}</div>
                   <div>{KIND_LABEL[d.kind]}{d.tax_year ? ` לשנת ${d.tax_year}` : ""} {d.kind === "discharge" ? "🎖️" : ""}</div>
                   <div className="small text-muted">הועלה {fmt(d.created_at)}{d.id_number ? ` · ת״ז ${d.id_number}` : ""}</div>
                   {noNumber(d)
@@ -173,7 +184,7 @@ export default function AdminDocsClient() {
                 <Card key={d.id} className="p-3 mb-2">
                   <div className="d-flex justify-content-between flex-wrap gap-2">
                     <div>
-                      <div className="fw-semibold">{d.full_name} {d.employee_number ? <span className="text-muted">#{d.employee_number}</span> : null}</div>
+                      <div className="fw-semibold">{nameLink(d.user_id, d.full_name)} {d.employee_number ? <span className="text-muted">#{d.employee_number}</span> : null}</div>
                       <div className="small text-muted">הועלה {fmt(d.created_at)} · רשום לשנת {d.tax_year}{d.id_number ? ` · ת״ז ${d.id_number}` : ""}</div>
                     </div>
                     <div className="d-flex flex-wrap gap-2 align-items-start">
@@ -205,7 +216,7 @@ export default function AdminDocsClient() {
               <h6 className="mt-4 text-muted">טופלו ב-7 הימים האחרונים</h6>
               {recent.map((d) => (
                 <div key={d.id} className="small border-bottom py-2">
-                  {d.status === "approved" && !d.reviewed_at ? "🤖 אושר אוטומטית" : STATUS_LABEL[d.status]} · {d.full_name} · {KIND_LABEL[d.kind]}{d.tax_year ? ` ${d.tax_year}` : ""}
+                  {d.status === "approved" && !d.reviewed_at ? "🤖 אושר אוטומטית" : STATUS_LABEL[d.status]} · {nameLink(d.user_id, d.full_name)} · {KIND_LABEL[d.kind]}{d.tax_year ? ` ${d.tax_year}` : ""}
                   {d.reason ? ` · ${d.reason}` : ""}{d.kind !== "id_card" && d.status === "approved" && !d.reviewed_at && /לא נקרא/.test(d.auto_note ?? "") ? " · ⚠️ מספר הת״ז לא נקרא" : ""} · {d.reviewed_by_name || ""} {fmt(d.reviewed_at || d.created_at)}
                   {d.status === "approved" ? <button type="button" className="btn btn-link btn-sm py-0" onClick={() => open(d)}>👁️ פתיחה</button> : null}
                   {d.status === "approved" && !d.reviewed_at ? <button type="button" className="btn btn-link btn-sm py-0 text-danger" onClick={() => setUndo(undo === d.id ? "" : d.id)}>לפסול</button> : null}
@@ -249,7 +260,7 @@ export default function AdminDocsClient() {
                   <tbody>
                     {view.map((r) => (
                       <tr key={r.user_id}>
-                        <td>{r.full_name} {r.employee_number ? <span className="small text-muted">#{r.employee_number}</span> : null}</td>
+                        <td>{nameLink(r.user_id, r.full_name)} {r.employee_number ? <span className="small text-muted">#{r.employee_number}</span> : null}</td>
                         <td style={{ minWidth: 190 }}><Ready miss={r.miss} later={r.later} year={year} /></td>
                         <td>{chip(r.form101)}</td>
                         <td>{chip(r.id_card)}</td>
