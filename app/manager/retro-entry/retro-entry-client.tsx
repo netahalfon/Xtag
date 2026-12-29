@@ -48,7 +48,7 @@ export default function RetroEntryClient({ events: initialEvents, rosters: initi
     setPulling(true); setPullMsg(null);
     try {
       const id = await retroPullAction(q);
-      const end = Date.now() + 4 * 60_000;
+      const end = Date.now() + 9 * 60_000;
       let misses = 0;
       while (alive.current) {
         await new Promise((r) => setTimeout(r, 5000));
@@ -122,7 +122,7 @@ export default function RetroEntryClient({ events: initialEvents, rosters: initi
           <button type="submit" disabled={pulling || quote.trim().length < 3} className="rounded-md bg-orange-600 px-4 py-2 text-white disabled:opacity-50">{pulling ? "מושך…" : "משיכה"}</button>
         </form>
         <div role="status" aria-live="polite" className="text-sm">
-          {pulling ? <span className="text-gray-600">מושך מהיומן, עד כ-2 דקות. להשאיר את הדף פתוח.</span>
+          {pulling ? <span className="text-gray-600">מושך מהיומן, עד כ-6 דקות. להשאיר את הדף פתוח.</span>
             : pullMsg ? <span className={pullMsg.ok ? "text-green-800" : "text-red-700"}>{pullMsg.text}</span>
             : <span className="text-gray-600">רק מושך את הצוות והשעות. שום דבר לא נשלח למשכורות.</span>}
         </div>
