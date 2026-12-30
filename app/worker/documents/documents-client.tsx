@@ -13,7 +13,7 @@ import {
   docsLogTryAction, docsSetSoldierAction, docsSetTaxCoordAction, docsStatusAction, docsSubmitAction, FORM101_URL, KIND_LABEL, STATUS_LABEL,
   type DocKind, type DocsStatus, type MyDoc,
 } from "@/lib/docs/actions";
-import { prepareAndCheck, type CheckResult } from "@/lib/docs/check";
+import { ONE_PAGE, prepareAndCheck, type CheckResult } from "@/lib/docs/check";
 
 const ACCEPT = "image/*,application/pdf";
 type Doubt = { key: string; kind: DocKind; year: number | null; file: File; check: CheckResult };
@@ -63,9 +63,10 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
     if (!files.length) return;
     const key = kind + (year ?? "");
     // 27.12: a 101 has two pages, and a phone camera gives one photo at a time: keep the first and ask for the second
-    if (kind === "form101" && !files.some((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name))) {
-      files = [...(held?.key === key ? held.files : []), ...files];
-      if (files.length < 2) { setHeld({ key, files }); setErr(""); setMsg(""); setDoubt(null); return; }
+    if (kind === "form101") {
+      const pdf = files.some((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
+      if (held?.key === key) files = [...held.files, ...files];
+      if (files.length < 2 && !pdf) { setHeld({ key, files }); setErr(""); setMsg(""); setDoubt(null); return; }
     }
     setHeld(null);
     setBusy(key); setStep("בודקים את הקובץ… (עד דקה)"); setErr(""); setMsg(""); setDoubt(null);
@@ -80,6 +81,7 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
       }
       // 23.12: an ID card whose number was not read goes to the office at once. The worker did nothing wrong and is not refused
       if (check.ok || check.office) await send(kind, year, file, check);
+      else if (kind === "form101" && files.length === 1 && check.reason.startsWith(ONE_PAGE)) setHeld({ key, files }); // 31.12: a PDF of page 1 only: keep it and ask for page 2
       else { setDoubt({ key, kind, year, file, check }); setRefused((x) => ({ ...x, [key]: (x[key] ?? 0) + 1 })); logTry(kind, year, check.reason); }
     } catch (e: any) { setErr(e.message); logTry(kind, year, e.message); window.scrollTo({ top: 0, behavior: "smooth" }); }
     finally { setBusy(null); setStep(""); }
@@ -124,11 +126,11 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
 
   const heldBox = (key: string) => held?.key !== key ? null : (
     <div className="alert alert-info small mt-2 mb-0" role="status">
-      <b>✅ עמוד 1 נשמר.</b> עכשיו לצלם את עמוד 2, באותו כפתור.{" "}
+      <b>✅ עמוד 1 נשמר.</b> עכשיו להוסיף את עמוד 2, באותו כפתור.{" "}
       <button type="button" className="btn btn-link btn-sm p-0 align-baseline" onClick={() => setHeld(null)}>להתחיל מחדש</button>
     </div>
   );
-  const formLabel = (key: string, label: string) => (held?.key === key ? "📷 צילום עמוד 2" : label);
+  const formLabel = (key: string, label: string) => (held?.key === key ? "📷 הוספת עמוד 2" : label);
 
   const setTax = async (v: boolean) => {
     setBusy("tax"); setErr("");
@@ -200,7 +202,7 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
             </div>
             {needs || !d || open(d) ? (
               <>
-                <div className="small mt-2 mb-2">צילום ברור של תעודת הזהות (שני הצדדים בתעודה חכמה), כולל <b>הספח</b>. אפשר לבחור כמה תמונות יחד, או PDF אחד.</div>
+                <div className="small mt-2 mb-2">צילום ברור של תעודת הזהות (שני הצדדים בתעודה חכמה), כולל <b>הספח</b>. אפשר לבחור כמה תמונות וקובצי PDF יחד.</div>
                 <FilePick accept={ACCEPT} label="📷 העלאת צילום תעודת זהות" busy={busy === "id_card"} step={step} off={busy !== null}
                   small={!needs} onPick={(f) => pick("id_card", null, f)} />{doubtBox("id_card")}
               </>

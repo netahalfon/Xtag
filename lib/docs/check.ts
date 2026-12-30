@@ -14,6 +14,9 @@ export const ID_UNREAD = "זוהתה תעודת זהות, אבל מספר הת״
 const BASE = "/doccheck";
 export const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_PAGES = 8;
+const MAX_IN = 40 * 1024 * 1024; // what may be chosen; what is stored is up to MAX_BYTES
+/** how the refusal of a form with only one page starts */
+export const ONE_PAGE = "הועלה רק עמוד אחד";
 // 23.12 (Tamuz): the portal has 1GB for everything. The check reads the sharp picture; what is KEPT is smaller: long side 1800px
 // (an A4 page at about 150 dpi, handwriting stays readable). A computer-made PDF (real text, a filled form) is never touched.
 const KEEP_SIDE = 1800, KEEP_Q = 0.7;
@@ -97,9 +100,15 @@ export function judge(kind: CheckKind, text: string, o: { year: number | null; i
 }
 
 // ── one PDF out of anything ──────────────────────────────────────────────────
+/** 31.12: Safari shows an iPhone photo (HEIC) in a page even where createImageBitmap refuses the file */
+async function viaImg(file: File): Promise<ImageBitmap> {
+  const url = URL.createObjectURL(file);
+  try { const im = new Image(); im.src = url; await im.decode(); return await createImageBitmap(im); }
+  finally { URL.revokeObjectURL(url); }
+}
 async function imageToCanvas(file: File, max: number): Promise<HTMLCanvasElement> {
   let bmp: ImageBitmap;
-  try { bmp = await createImageBitmap(file); }
+  try { bmp = await createImageBitmap(file).catch(() => viaImg(file)); }
   catch { throw new Error("אי אפשר לפתוח את התמונה הזו (למשל HEIC מאייפון). לצלם ישר מהעמוד הזה, או להעלות JPG או PDF."); }
   if (Math.max(bmp.width, bmp.height) < 500) throw new Error("התמונה קטנה מדי ולא קריאה. להעלות את התמונה המקורית, לא תמונה מוקטנת.");
   const s = Math.min(1, max / Math.max(bmp.width, bmp.height));
@@ -150,8 +159,8 @@ export function pdfFromJpegs(pages: { data: Uint8Array; w: number; h: number }[]
 }
 
 /** a PDF that is only scanned pictures → the same pages, smaller. null = leave the file as it is */
-async function shrinkScan(pdf: any, size: number): Promise<Uint8Array | null> {
-  if (pdf.numPages > MAX_PAGES || size < 400 * 1024 * pdf.numPages) return null;
+async function shrinkScan(pdf: any, size: number, must = false): Promise<Uint8Array | null> {
+  if (pdf.numPages > MAX_PAGES || (!must && size < 400 * 1024 * pdf.numPages)) return null;
   const jp: { data: Uint8Array; w: number; h: number }[] = [], pgs: any[] = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const pg = await pdf.getPage(i);
@@ -288,7 +297,7 @@ async function finishId(r: CheckResult, canvases: (() => Promise<HTMLCanvasEleme
 /** a recognised 101 needs both pages. Year and number read → approved. Not read → the office glances ("office"), the worker is not refused */
 async function finish101(r: CheckResult, count: number, canvas: () => Promise<HTMLCanvasElement>, year: number | null, digital: boolean): Promise<CheckResult> {
   const bad = (reason: string): CheckResult => ({ ok: false, reason, note: reason });
-  if (count < 2) return bad("הועלה רק עמוד אחד. בטופס 101 יש שני עמודים, וצריך להעלות את שניהם יחד.");
+  if (count < 2) return bad(ONE_PAGE + ". בטופס 101 יש שני עמודים, וצריך להעלות את שניהם יחד.");
   const read = r.note.includes("כולל מספר");
   const glance = (what: string): CheckResult => ({ ...r, ok: false, office: true, reason: what, note: what });
   if (!year) return r;
@@ -328,13 +337,37 @@ async function readPages(kind: CheckKind, pages: Page[], opt: { year: number | n
   return best!;
 }
 
-/** any photos or one PDF → one PDF + is it the right document */
+/** 31.12: several files with a PDF among them (front as PDF + back as a photo, page 1 and page 2 as two PDFs): every page becomes a picture, in the order chosen */
+async function toPictures(files: File[]): Promise<HTMLCanvasElement[]> {
+  const out: HTMLCanvasElement[] = [];
+  const room = () => { if (out.length >= MAX_PAGES) throw new Error(`יותר מדי עמודים. עד ${MAX_PAGES} עמודים בפעם אחת.`); };
+  for (const f of files) {
+    if (!isPdf(f)) { room(); out.push(await imageToCanvas(f, 2200)); continue; }
+    if (f.size > MAX_IN) throw new Error("קובץ ה-PDF גדול מדי. לצלם את המסמך מהעמוד הזה במקום.");
+    let pdf: any;
+    try { pdf = await withTimeout((await loadPdfjs()).getDocument({ data: new Uint8Array(await f.arrayBuffer()), isEvalSupported: false }).promise, 20000); }
+    catch (e: any) {
+      throw new Error(e?.name === "PasswordException" ? "הקובץ נעול בסיסמה. לשמור אותו בלי סיסמה ולהעלות שוב." : "לא הצלחנו לפתוח את אחד מקובצי ה-PDF. לצלם את המסמך מהעמוד הזה במקום.");
+    }
+    try {
+      for (let i = 1; i <= pdf.numPages; i++) {
+        room();
+        const pg = await pdf.getPage(i), v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: 2200 / Math.max(v0.width, v0.height) });
+        const c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
+        await pg.render({ canvasContext: c.getContext("2d")!, viewport: v, intent: "print" }).promise;
+        out.push(c);
+      }
+    } finally { try { await pdf.destroy(); } catch { /* nothing to free */ } }
+  }
+  return out;
+}
+const isPdf = (f: File) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+
+/** any photos and PDFs → one PDF + is it the right document */
 export async function prepareAndCheck(kind: CheckKind, files: File[], opt: { year: number | null; idNumber: string }): Promise<{ file: File; check: CheckResult }> {
-  const isPdf = (f: File) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
   let bytes: Uint8Array, pages: Page[] = [], pdf: any = null;
-  if (files.some(isPdf)) {
-    if (files.length > 1) throw new Error("אפשר לבחור קובץ PDF אחד, או כמה תמונות. לא את שניהם יחד.");
-    if (files[0].size > MAX_BYTES) throw new Error("קובץ ה-PDF גדול מדי (עד 10MB).");
+  if (files.length === 1 && isPdf(files[0])) {
+    if (files[0].size > MAX_IN) throw new Error("קובץ ה-PDF גדול מדי. לצלם את המסמך מהעמוד הזה במקום.");
     bytes = new Uint8Array(await files[0].arrayBuffer());
     if (!new TextDecoder("latin1").decode(bytes.slice(0, 1024)).includes("%PDF-")) throw new Error("הקובץ הוא לא באמת PDF ולא ייפתח במשרד. לייצא מחדש כ-PDF או לצלם.");
     let lib: any = null;
@@ -362,10 +395,9 @@ export async function prepareAndCheck(kind: CheckKind, files: File[], opt: { yea
     }
   } else {
     if (files.length > MAX_PAGES) throw new Error(`עד ${MAX_PAGES} תמונות בפעם אחת.`);
-    if (files.some((f) => !f.type.startsWith("image/") && !/\.(heic|heif)$/i.test(f.name))) throw new Error("רק תמונות או PDF.");
+    if (files.some((f) => !isPdf(f) && !f.type.startsWith("image/") && !/\.(heic|heif)$/i.test(f.name))) throw new Error("רק תמונות או PDF.");
     const jp: { data: Uint8Array; w: number; h: number }[] = [];
-    for (const f of files) {
-      const c = await imageToCanvas(f, 2200);
+    for (const c of await toPictures(files)) {
       const k = smaller(c);
       jp.push({ data: await jpeg(k), w: k.width, h: k.height });
       pages.push({ text: "", canvas: async () => c });
@@ -377,6 +409,9 @@ export async function prepareAndCheck(kind: CheckKind, files: File[], opt: { yea
   let check = cant;
   if (pages.length) { try { check = await withTimeout(readPages(kind, pages, opt, pdf ? pdf.numPages : pages.length), kind === "id_card" ? 130000 : 90000); } catch (e) { console.warn("doc check:", e); } }
   if (pdf && (check.ok || check.office)) { try { bytes = (await withTimeout(shrinkScan(pdf, bytes.length), 30000)) ?? bytes; } catch (e) { console.warn("doc shrink:", e); } } // any problem → the original
+  // 31.12: a heavy scan (over 10MB, what the storage takes) is made lighter also when it was not recognised, so it can still go to the office
+  if (pdf && bytes.length > MAX_BYTES) { try { bytes = (await withTimeout(shrinkScan(pdf, bytes.length, true), 45000)) ?? bytes; } catch (e) { console.warn("doc shrink:", e); } }
+  if (bytes.length > MAX_BYTES) throw new Error("הקובץ כבד מדי ולא הצלחנו להקטין אותו. לצלם את המסמך מהעמוד הזה במקום.");
   const file = new File([bytes as BlobPart], "doc.pdf", { type: "application/pdf" });
   try { await pdf?.destroy(); } catch { /* nothing to free */ }
   return { file, check };
