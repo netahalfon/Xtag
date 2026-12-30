@@ -11,7 +11,7 @@ type AssignedWorker = {
   workerId: string;
   startTime: string; // "HH:MM"
   endTime: string; // "HH:MM"
-  role: "דייל" | "מנהל" | "";
+  role: "דייל" | "מנהל" | "משרד" | "";
   notes: string;
 };
 
@@ -61,6 +61,9 @@ const calculateShiftPayTotal = (
     );
   }
 };
+
+/** whoever has no office rate of their own on the worker card (Tamuz: 50) */
+const OFFICE_DEFAULT_RATE = 50;
 
 export async function createShiftsAction(input: CreateShiftsInput) {
   const supabase = await createClient();
@@ -112,20 +115,35 @@ export async function createShiftsAction(input: CreateShiftsInput) {
     for (const d of dir ?? []) salaryById.set((d as any).id, { salary_regular: 0, salary_manager: 0 });
   }
 
+  // 🏢 30.12 (Tamuz): an office shift = hours × the office rate, never travel money. Only admins enter it.
+  const officeIds = Array.from(new Set(validWorkers.filter((w) => w.role === "משרד").map((w) => w.workerId)));
+  const officeRate = new Map<string, number>();
+  if (officeIds.length) {
+    const { data: me } = await supabase.from("users").select("role").eq("id", user.id).single();
+    if (me?.role !== "admin") return { ok: false as const, error: "רק מנהל/ת מערכת יכול/ה להוסיף משמרת משרד." };
+    for (const id of officeIds) {
+      const { data: o, error: rateErr } = await supabase.rpc("office_get", { p_worker: id });
+      if (rateErr) return { ok: false as const, error: "לא הצלחתי לקרוא את תעריף המשרד. שום משמרת לא נשמרה, אפשר לנסות שוב." };
+      officeRate.set(id, o ? Number((o as any).rate) : OFFICE_DEFAULT_RATE);
+    }
+  }
+
   // 2) Build shift rows
   const wageBonusDefault = 0;
   const travelAmountDefault = 25;
 
   const rows = validWorkers.map((aw) => {
-    const dbRole = aw.role === "מנהל" ? "manager" : "worker";
+    const isOffice = aw.role === "משרד";
+    const dbRole = isOffice ? "office" : aw.role === "מנהל" ? "manager" : "worker";
     const salary = salaryById.get(aw.workerId);
 
     if (!salary) {
       throw new Error(`Worker not found in users table: ${aw.workerId}`);
     }
 
-    const hourlyRate =
-      aw.role === "מנהל" ? salary.salary_manager : salary.salary_regular;
+    const hourlyRate = isOffice
+      ? officeRate.get(aw.workerId) ?? OFFICE_DEFAULT_RATE
+      : aw.role === "מנהל" ? salary.salary_manager : salary.salary_regular;
 
     if (hourlyRate < 0) {
       throw new Error(
@@ -136,14 +154,12 @@ export async function createShiftsAction(input: CreateShiftsInput) {
     const totalHours = calcTotalHours(aw.startTime, aw.endTime);
 
     const wageBonus = wageBonusDefault;
-    const travelAmount = travelAmountDefault;
+    const travelAmount = isOffice ? 0 : travelAmountDefault;
 
     const shiftPayTotal = Number(
-      calculateShiftPayTotal(
-        totalHours,
-        hourlyRate,
-        wageBonus,
-        travelAmount,
+      (isOffice
+        ? totalHours * hourlyRate // no daily overtime, like the monthly office entry
+        : calculateShiftPayTotal(totalHours, hourlyRate, wageBonus, travelAmount)
       ).toFixed(2),
     );
 
@@ -171,6 +187,8 @@ export async function createShiftsAction(input: CreateShiftsInput) {
   });
 
   const { error: insertErr } = await supabase.from("shifts").insert(rows);
+  if (insertErr?.code === "23505" && officeIds.length)
+    return { ok: false as const, error: "לאחד העובדים כבר יש משמרת משרד בתאריך הזה (סיכום חודשי נרשם ב-1 לחודש). שום משמרת לא נשמרה." };
   if (insertErr) throw new Error(insertErr.message);
 
   // Fire-and-forget notifications. Mail failures must not break the action.
@@ -260,5 +278,5 @@ export async function createShiftsAction(input: CreateShiftsInput) {
     console.error("[createShiftsAction] notification failed:", mailErr);
   }
 
-  return { ok: true, inserted: rows.length };
+  return { ok: true as const, inserted: rows.length };
 }

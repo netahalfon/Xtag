@@ -2,7 +2,7 @@
 
 import type React from "react";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createShiftsAction } from "./actions";
+import { officeGetAction } from "@/lib/ops/actions";
 import { BlacklistControl } from "@/components/blacklist-control";
 import type { BlacklistMark } from "@/lib/blacklist/types";
 
@@ -45,7 +46,7 @@ type AssignedWorker = {
   workerId: string;
   startTime: string;
   endTime: string;
-  role: "דייל" | "מנהל" | "";
+  role: "דייל" | "מנהל" | "משרד" | "";
   notes: string;
 };
 
@@ -54,6 +55,20 @@ type Props = {
   blacklist?: BlacklistMark[];
   isAdmin?: boolean;
 };
+
+/** 🏢 30.12: what an office shift will pay this worker, before it is sent (the server reads the rate again) */
+function OfficeRateNote({ workerId }: { workerId: string }) {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    let on = true;
+    if (!workerId) return;
+    officeGetAction(workerId)
+      .then((o) => on && setText(o ? `תעריף משרד של העובד: ₪${Number(o.rate)} לשעה.` : "לעובד לא הוגדר תעריף משרד, לכן יחושב לפי ₪50 לשעה. תעריף אחר מגדירים קודם בכרטיס העובד."))
+      .catch(() => on && setText("תעריף המשרד לא נטען."));
+    return () => { on = false; };
+  }, [workerId]);
+  return <p className="text-xs text-slate-600 dark:text-slate-400">משמרת משרד נרשמת בלי נסיעות. {text}</p>;
+}
 
 function validateWorkers(list: AssignedWorker[]) {
   const errors: Record<number, string[]> = {};
@@ -165,7 +180,7 @@ export default function ManagerAddShiftsClient({ workers, blacklist = [], isAdmi
     setIsSubmitting(true);
 
     try {
-      await createShiftsAction({
+      const res = await createShiftsAction({
         eventDate,
         eventLocation,
         eventName,
@@ -174,6 +189,11 @@ export default function ManagerAddShiftsClient({ workers, blacklist = [], isAdmi
       });
 
       setShowConfirm(false);
+      if (!res.ok) {
+        setSubmitError(res.error);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
       setIsSubmitted(true);
     } catch (err: any) {
       const msg =
@@ -453,8 +473,12 @@ export default function ManagerAddShiftsClient({ workers, blacklist = [], isAdmi
                         <SelectContent>
                           <SelectItem value="דייל">דייל</SelectItem>
                           <SelectItem value="מנהל">מנהל</SelectItem>
+                          {isAdmin ? <SelectItem value="משרד">משרד</SelectItem> : null}
                         </SelectContent>
                       </Select>
+                      {assignedWorker.role === "משרד" ? (
+                        <OfficeRateNote key={assignedWorker.workerId} workerId={assignedWorker.workerId} />
+                      ) : null}
                     </div>
 
                     {assignedWorker.workerId ? (

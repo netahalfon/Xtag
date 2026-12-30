@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/sheet";
 import { Save, X } from "lucide-react";
 import type { Shift } from "@/types/shift";
+import { officeGetAction } from "@/lib/ops/actions";
 
 const roleLabels: Record<Shift["role"], string> = {
   worker: "עובד",
@@ -56,11 +57,13 @@ export function ShiftDetailPanel({
 }: ShiftDetailPanelProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editedShift, setEditedShift] = useState<Shift | null>(null);
+  const [rateNote, setRateNote] = useState("");
 
   useEffect(() => {
     if (shift) {
       setEditedShift({ ...shift });
       setIsEditing(false);
+      setRateNote("");
     }
   }, [shift]);
 
@@ -115,13 +118,43 @@ export function ShiftDetailPanel({
       ? r2(hours * (Number(s.hourly_rate) || 0) + (Number(s.wage_bonus) || 0) + (Number(s.travel_amount) || 0))
       : r2(calculateShiftPayTotal(hours, Number(s.hourly_rate) || 0, Number(s.wage_bonus) || 0, Number(s.travel_amount) || 0));
 
+  /** a monthly office entry has no times (00:00–00:00); an office shift of one day has real ones */
+  const isMonthTotal = (s: Shift) =>
+    s.role === "office" && String(s.start_time).slice(0, 5) === String(s.end_time).slice(0, 5);
+
+  const loadOfficeRate = (workerId: string) => {
+    const id = shift.id;
+    officeGetAction(workerId)
+      .then((o) => {
+        const rate = o ? Number(o.rate) : 50;
+        setEditedShift((cur) => {
+          if (!cur || cur.id !== id || cur.role !== "office") return cur;
+          const next = { ...cur, hourly_rate: rate };
+          return { ...next, shift_pay_total: payFor(next, Number(next.total_hours) || 0) };
+        });
+        setRateNote(o ? "תעריף המשרד של העובד." : "לעובד לא הוגדר תעריף משרד, לכן ₪50.");
+      })
+      .catch(() => setRateNote("תעריף המשרד לא נטען. לבדוק את השכר השעתי לפני שמירה."));
+  };
+
   const handleFieldChange = (field: keyof Shift, value: string | number) => {
     if (!editedShift) return;
 
     const updatedShift = { ...editedShift, [field]: value };
 
-    if ((field === "start_time" || field === "end_time") && updatedShift.role === "office") {
-      // the month's hours stay as entered; the times of an office entry mean nothing
+    if (field === "role") {
+      // 🏢 30.12 (Tamuz): office = never travel money, and the office rate. Back to an event role = the shift's own values again.
+      setRateNote("");
+      if (value === "office") {
+        updatedShift.travel_amount = 0;
+        if (shift.role !== "office") loadOfficeRate(updatedShift.worker_id);
+      } else if (editedShift.role === "office" && shift.role !== "office") {
+        updatedShift.travel_amount = shift.travel_amount;
+        updatedShift.hourly_rate = shift.hourly_rate;
+      }
+      updatedShift.shift_pay_total = payFor(updatedShift, Number(updatedShift.total_hours) || 0);
+    } else if ((field === "start_time" || field === "end_time") && updatedShift.role === "office" && isMonthTotal(shift)) {
+      // the month's hours stay as entered; the times of a monthly office entry mean nothing
     } else if (field === "start_time" || field === "end_time") {
       const totalHours = calculateTotalHours(
         updatedShift.start_time,
@@ -148,6 +181,7 @@ export function ShiftDetailPanel({
   };
 
   const handleCancel = () => {
+    setRateNote("");
     setEditedShift({ ...shift });
     setIsEditing(false);
   };
@@ -273,6 +307,7 @@ export function ShiftDetailPanel({
                       <SelectContent dir="rtl">
                         <SelectItem value="worker">עובד</SelectItem>
                         <SelectItem value="manager">מנהל</SelectItem>
+                        <SelectItem value="office">משרד</SelectItem>
                       </SelectContent>
                     </Select>
                   ) : (
@@ -350,7 +385,11 @@ export function ShiftDetailPanel({
                       }
                       className="border-orange-300 focus:border-orange-500 focus:ring-orange-500"
                     />
-                  ) : (
+                  ) : null}
+                  {isEditing && rateNote ? (
+                    <p className="text-xs text-muted-foreground">{rateNote}</p>
+                  ) : null}
+                  {isEditing ? null : (
                     <p className="text-sm text-foreground">
                       {"₪"}
                       {displayShift.hourly_rate}
@@ -383,6 +422,7 @@ export function ShiftDetailPanel({
                     <Input
                       type="number"
                       value={editedShift.travel_amount}
+                      disabled={editedShift.role === "office"}
                       onChange={(e) =>
                         handleFieldChange(
                           "travel_amount",
@@ -399,6 +439,10 @@ export function ShiftDetailPanel({
                   )}
                 </div>
               </div>
+
+              {isEditing && editedShift.role === "office" ? (
+                <p className="text-xs text-muted-foreground">משמרת משרד נרשמת תמיד בלי נסיעות.</p>
+              ) : null}
 
               <hr className="border-gray-400" />
 

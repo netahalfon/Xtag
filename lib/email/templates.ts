@@ -17,7 +17,7 @@ type ShiftLine = {
 const formatIls = (amount: number) => `₪${amount.toFixed(2)}`;
 
 const roleHebrew = (role: string) =>
-  role === "manager" ? "מנהל" : role === "worker" ? "דייל" : role;
+  role === "manager" ? "מנהל" : role === "worker" ? "דייל" : role === "office" ? "משרד" : role;
 
 const statusHebrew = (status: string) => {
   switch (status) {
