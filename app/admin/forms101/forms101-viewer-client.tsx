@@ -29,7 +29,6 @@ export default function Forms101ViewerClient({ workers }: { workers: Worker[] })
     setError(null);
     setSignedUrl(null);
     setFilePath(null);
-    console.log("selectedWorker", selectedWorker);
 
     if (!selectedWorker) {
       setError("בחרי עובד.");

@@ -84,8 +84,7 @@ export default function ResetPasswordPage() {
 
       alert("הסיסמה עודכנה בהצלחה!");
       if (forced) {
-        router.push("/");
-        router.refresh();
+        window.location.assign("/"); // 31.12: a full load, like the login page
       } else {
         router.push("/auth/login");
       }

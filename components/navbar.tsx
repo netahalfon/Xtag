@@ -91,6 +91,8 @@ export function Navbar() {
   const [canBook, setCanBook] = useState(false);
   // 📄 08.12: missing/rejected documents (101 per year, ID, discharge) → a strip under the menu
   const [docs, setDocs] = useState<{ urge: boolean; blocked: boolean; tax_year: number; tax_due?: string | null } | null>(null);
+  // 🧭 31.12: events this manager ran in the last 14 days that nobody wrote about → a strip under the menu
+  const [due, setDue] = useState(0);
   const mgrItems = canBook ? [bookingItem, ...managerExtra] : managerExtra;
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -112,6 +114,10 @@ export function Navbar() {
     createClient().rpc("docs_status").then(({ data: ds }) =>
       setDocs(ds ? { urge: !!ds.urge, blocked: !!ds.blocked, tax_year: ds.tax_year, tax_due: ds.missing?.length === 1 ? ds.tax_due : null } : null));
   }, [user, pathname]);
+  useEffect(() => {
+    if (!user || role !== "manager") { setDue(0); return; }
+    createClient().rpc("debrief_due").then(({ data: n }) => setDue(Number(n) || 0)); // a failure shows nothing
+  }, [user, role, pathname]);
   useEffect(() => {
     if (!menuOpen) return;
     const prev = document.body.style.overflow;
@@ -187,7 +193,7 @@ export function Navbar() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex h-20 items-center justify-between">
           {/* Logo */}
-          <Link href="/worker/my-salary" className="flex-shrink-0">
+          <Link href="/worker/my-salary" prefetch={false} className="flex-shrink-0">
             <img
               src="/xtag-icon.svg"
               alt="Xtag Logo"
@@ -290,6 +296,12 @@ export function Navbar() {
             ? `⛔ חסרים מסמכים לשנת ${docs.tax_year}. בלעדיהם אי אפשר להשתבץ לאירועים מ-1.1.2027. להשלמה ←`
             : docs.tax_due ? `🧮 צריך להעלות אישור תיאום מס לשנת ${docs.tax_year}, עד ${docs.tax_due.split("-").reverse().map(Number).join(".")}. להעלאה ←`
             : "📄 חסר טופס 101 לשנה הנוכחית. להשלמה ←"}
+        </Link>
+      ) : null}
+
+      {due > 0 && pathname !== "/manager/debrief" && pathname !== "/manager/event-entry" ? (
+        <Link href="/manager/debrief" dir="rtl" className="block bg-orange-100 px-4 py-2 text-center text-sm font-medium text-orange-900 no-underline">
+          {due === 1 ? "🧭 אירוע אחד שניהלת מחכה לדיווח. לוקח דקה ←" : `🧭 ${due} אירועים שניהלת מחכים לדיווח. דקה לכל אחד ←`}
         </Link>
       ) : null}
 

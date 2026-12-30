@@ -28,8 +28,9 @@ function latest(docs: MyDoc[], kind: DocKind, year: number | null): MyDoc | null
 /** may still be replaced by the worker: everything the office itself did not approve */
 const open = (d: MyDoc) => d.status !== "approved" || !d.reviewed_at;
 
-function StatusLine({ doc }: { doc: MyDoc | null }) {
-  if (!doc) return <div className="text-danger fw-semibold">⛔ עוד לא הועלה</div>;
+/** optional: nothing is asked of this person now (for example exempt by the office), but a file may still be sent (31.12) */
+function StatusLine({ doc, optional }: { doc: MyDoc | null; optional?: boolean }) {
+  if (!doc) return optional ? <div className="text-muted">לא חובה, אפשר להעלות</div> : <div className="text-danger fw-semibold">⛔ עוד לא הועלה</div>;
   return (
     <div>
       <span className={doc.status === "rejected" ? "text-danger fw-semibold" : doc.status === "approved" ? "text-success fw-semibold" : "fw-semibold"}>
@@ -151,7 +152,7 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
       {st.blocked ? (
         <div className="alert alert-danger">⛔ חסרים מסמכים לשנת {st.tax_year}. בלעדיהם אי אפשר לבקש שיבוץ או להשתבץ לאירועים מ-{st.enforce_from.split("-").reverse().map(Number).join(".")}. קובץ תקין מאושר מיד.</div>
       ) : done ? (
-        <div className="alert alert-success">✅ כל המסמכים הועלו. תודה!</div>
+        <div className="alert alert-success">✅ לא חסר שום מסמך. תודה!</div>
       ) : st.tax_due && st.missing.length === 1 ? (
         <div className="alert alert-success">✅ אפשר להשתבץ. נשאר רק אישור תיאום מס לשנת {st.tax_year}, עד {day(st.tax_due)}.</div>
       ) : (
@@ -168,9 +169,9 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
           <Card key={y} className="p-3 mb-3">
             <div className="d-flex justify-content-between align-items-start gap-2 flex-wrap">
               <h5 className="mb-1">🧾 טופס 101 לשנת {y}{y === st.renew_year ? " (חידוש שנתי)" : ""}</h5>
-              <StatusLine doc={d} />
+              <StatusLine doc={d} optional={!needs} />
             </div>
-            {needs || d?.status === "rejected" ? (
+            {needs || !d || d.status === "rejected" ? (
               <>
                 <ol className="small mt-2 mb-2">
                   <li>להוריד את הטופס הרשמי מאתר רשות המסים: <a href={FORM101_URL} target="_blank" rel="noreferrer">טופס 101 ↗</a></li>
@@ -195,9 +196,9 @@ export default function DocumentsClient({ userId, idNumber, name }: { userId: st
           <Card className="p-3 mb-3">
             <div className="d-flex justify-content-between align-items-start gap-2 flex-wrap">
               <h5 className="mb-1">🪪 צילום תעודת זהות</h5>
-              <StatusLine doc={d} />
+              <StatusLine doc={d} optional={!needs} />
             </div>
-            {needs || (d && open(d)) ? (
+            {needs || !d || open(d) ? (
               <>
                 <div className="small mt-2 mb-2">צילום ברור של תעודת הזהות (שני הצדדים בתעודה חכמה), כולל <b>הספח</b>. אפשר לבחור כמה תמונות יחד, או PDF אחד.</div>
                 <FilePick accept={ACCEPT} label="📷 העלאת צילום תעודת זהות" busy={busy === "id_card"} step={step} off={busy !== null}

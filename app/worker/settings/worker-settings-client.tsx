@@ -99,7 +99,6 @@ export default function WorkerSettingsClient({
   };
 
   const handleSave = () => {
-    console.log("[WorkerSettings] Save clicked. payload:", editedData);
 
     startTransition(async () => {
       try {

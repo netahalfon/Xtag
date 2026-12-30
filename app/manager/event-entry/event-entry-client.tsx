@@ -307,7 +307,12 @@ export function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved, re
         <h2 className="text-xl font-bold">נשלח למשכורות</h2>
         <p>{sent.shifts} משמרות נוצרו וממתינות לאישור משרד.</p>
         {sent.flagged ? <p className="text-amber-800">⚠️ {sent.flagged} סומנו "לבדוק" ברשימה השחורה.</p> : null}
-        <Button onClick={onBack} className="bg-orange-600 hover:bg-orange-700 text-white">חזרה לאירועים</Button>
+        {/* 🧭 31.12: the report is written while the event is still fresh */}
+        <div className="rounded-xl border border-orange-300 bg-orange-50 p-4">
+          <p className="mb-2 font-semibold">נשאר דבר אחד: איך היה האירוע? דקה, גם אם הכול עבר טוב.</p>
+          <a href="/manager/debrief" className="inline-flex min-h-11 items-center rounded-md bg-orange-700 px-5 font-medium text-white no-underline hover:bg-orange-800">לכתוב עכשיו</a>
+        </div>
+        <Button variant="outline" onClick={onBack}>חזרה לאירועים</Button>
       </div>
     );
   }

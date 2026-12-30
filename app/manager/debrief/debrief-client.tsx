@@ -14,7 +14,10 @@ const KINDS: [string, string, boolean][] = [
 ];
 const fmt = (d: string) => d.split("-").reverse().join(".");
 const draftKey = (id: string) => "xtag_debrief_" + id;
-const EMPTY: DebriefInput = { all_good: false, marks: {}, note: "", good: "", ideas: "" };
+const EMPTY: DebriefInput = { all_good: false, marks: {}, note: "", good: "", ideas: "", arrived: null };
+// one tap instead of typing: the client's summary needs something that really happened, not "all good"
+const GOOD = ["העמדות נפתחו בזמן", "הכניסה זרמה בלי תור", "הציוד עבד בלי תקלות", "הלקוח החמיא לנו"];
+const parts = (s: string) => s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
 
 function readDraft(id: string): DebriefInput | null {
   try { const s = localStorage.getItem(draftKey(id)); return s ? { ...EMPTY, ...JSON.parse(s) } : null; } catch { return null; }
@@ -25,7 +28,7 @@ function writeDraft(id: string, d: DebriefInput | null) {
 
 function ReportForm({ ev, onSaved, onClose }: { ev: DebriefEvent; onSaved: (list: DebriefEvent[]) => void; onClose: () => void }) {
   const [d, setD] = useState<DebriefInput>(() =>
-    readDraft(ev.roster_id) ?? (ev.mine ? { all_good: false, marks: ev.mine.marks, note: ev.mine.note ?? "", good: ev.mine.good ?? "", ideas: ev.mine.ideas ?? "" } : EMPTY));
+    readDraft(ev.roster_id) ?? (ev.mine ? { all_good: false, marks: ev.mine.marks, note: ev.mine.note ?? "", good: ev.mine.good ?? "", ideas: ev.mine.ideas ?? "", arrived: ev.mine.arrived ?? null } : EMPTY));
   const [fine, setFine] = useState(!!ev.mine?.all_good); // "all good" also asks what worked and what we could offer
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -75,9 +78,28 @@ function ReportForm({ ev, onSaved, onClose }: { ev: DebriefEvent; onSaved: (list
         <textarea rows={4} maxLength={1500} value={d.note} onChange={(e) => change({ note: e.target.value })}
           className="mt-1 w-full rounded-md border border-gray-300 bg-white p-3 text-base" />
       </label></>}
-      <label className="block text-sm">מה עבד טוב, וכדאי לעשות שוב
+      <fieldset>
+        <legend className="mb-2 font-semibold">מה עבד טוב?</legend>
+        <div className="flex flex-wrap gap-2">
+          {GOOD.map((g) => {
+            const on = parts(d.good).includes(g);
+            return (
+              <button key={g} type="button" aria-pressed={on}
+                onClick={() => { const next = on ? parts(d.good).filter((x) => x !== g).join(", ") : [d.good.trim(), g].filter(Boolean).join(", "); if (next.length <= 500) change({ good: next }); }}
+                className={`min-h-11 rounded-full border px-4 text-sm ${on ? "border-slate-900 bg-slate-900 text-white" : "border-gray-400 bg-white text-black"}`}>
+                {g}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+      <label className="block pt-2 text-sm">עוד משהו שעבד טוב, במילים שלך
         <textarea rows={2} maxLength={500} value={d.good} onChange={(e) => change({ good: e.target.value })} placeholder="למשל: הכניסה זרמה, הלקוח החמיא לצוות"
           className="mt-1 w-full rounded-md border border-gray-300 bg-white p-3 text-base" />
+      </label>
+      <label className="block text-sm">כמה משתתפים הגיעו, בערך (לא חובה)
+        <Input type="number" inputMode="numeric" min={1} max={100000} className="mt-1 h-11 text-base" value={d.arrived ?? ""}
+          onChange={(e) => change({ arrived: Number(e.target.value) >= 1 ? Math.min(100000, Math.round(Number(e.target.value))) : null })} />
       </label>
       <label className="block text-sm">מה אפשר להציע ללקוח לפעם הבאה
         <textarea rows={2} maxLength={500} value={d.ideas} onChange={(e) => change({ ideas: e.target.value })} placeholder="משהו שראית באירוע ויכול לעזור. למשל: שלט הכוונה, עמדה ללא רשומים"
@@ -130,7 +152,7 @@ export default function DebriefClient({ initial, failed }: { initial: DebriefEve
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span role="status" className="text-sm">
                 {saved === ev.roster_id ? "✓ נשלח, תודה. " : ""}
-                {drafts[ev.roster_id] ? "יש טיוטה שלא נשלחה" : ev.mine ? (ev.mine.all_good ? "דיווחת: הכול עבר טוב" : "הדיווח שלך התקבל") : "עוד לא כתבת"}
+                {drafts[ev.roster_id] ? "יש טיוטה שלא נשלחה" : ev.mine ? (ev.mine.all_good ? "דיווחת: הכול עבר טוב" : "הדיווח שלך התקבל") : ev.written ? "מנהל/ת אחר/ת כבר כתבו. אפשר להוסיף גם את שלך" : "עוד לא כתבת"}
               </span>
               <Button type="button" variant={ev.mine ? "outline" : "default"} className="h-11"
                 onClick={() => { setOpen(ev.roster_id); setSaved(null); }}>{ev.mine ? "להוסיף או לתקן" : "לכתוב"}</Button>

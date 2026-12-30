@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
   adminExceptionsAction, adminFeedbackAction, adminSettingsAction, adminSettingSetAction, type ExceptionRow,
-  adminManualMatchesAction, rosterManualMarkAction, type ManualMatch, type ManualClosed,
+  adminDataChecksAction, adminManualMatchesAction, rosterManualMarkAction, type ManualMatch, type ManualClosed,
 } from "@/lib/ops/actions";
 
 const ymd = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
@@ -35,6 +35,8 @@ export default function ExceptionsClient() {
   const [fb, setFb] = useState<Awaited<ReturnType<typeof adminFeedbackAction>> | null>(null);
   const [mm, setMm] = useState<{ open: ManualMatch[]; closed: ManualClosed[] } | null>(null);
   const [busy, setBusy] = useState("");
+  const [checks, setChecks] = useState<ExceptionRow[] | null>(null);
+  const [checksErr, setChecksErr] = useState("");
 
   const load = async () => {
     setErr(""); setRows(null);
@@ -50,14 +52,17 @@ export default function ExceptionsClient() {
     load();
     adminSettingsAction().then(setSettings).catch(() => {});
     adminFeedbackAction().then(setFb).catch(() => {});
+    adminDataChecksAction().then(setChecks).catch((e) => { setChecks([]); setChecksErr(e.message); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const groups = useMemo(() => {
+  const byTitle = (list: ExceptionRow[] | null) => {
     const g = new Map<string, ExceptionRow[]>();
-    (rows ?? []).forEach((r) => g.set(r.title, [...(g.get(r.title) ?? []), r]));
+    (list ?? []).forEach((r) => g.set(r.title, [...(g.get(r.title) ?? []), r]));
     return [...g.entries()];
-  }, [rows]);
+  };
+  const groups = useMemo(() => byTitle(rows), [rows]);
+  const checkGroups = useMemo(() => byTitle(checks), [checks]);
 
   const saveSetting = async (key: string) => {
     setSaved("");
@@ -134,6 +139,30 @@ export default function ExceptionsClient() {
             </ul>
           </Card>
         ))}
+
+      {/* 31.12: checks of the workers' data itself, whatever dates are chosen above */}
+      <div className="space-y-2" id="checks">
+        <h2 className="text-lg font-bold">🧹 בדיקות נתונים</h2>
+        {checksErr ? <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{checksErr}</div>
+          : checks === null ? <Card className="p-4 text-center text-gray-600">טוען…</Card>
+          : checkGroups.length === 0 ? <Card className="p-4 text-center text-gray-600">הכול תקין</Card>
+          : checkGroups.map(([title, list]) => (
+            <details key={title} open={list[0].sev === 3} className={`rounded-md border p-3 ${SEV[list[0].sev] ?? SEV[1]}`}>
+              <summary className="cursor-pointer font-semibold">{title} <span className="text-gray-500 font-normal">({list.length})</span></summary>
+              <ul className="mt-1 text-sm space-y-0.5">
+                {list.map((r, i) => (
+                  <li key={i}>
+                    {r.detail}
+                    {r.kind === "docs_soon" && r.worker_id ? <Link href={`/admin/documents?worker=${r.worker_id}`} className="ms-2 text-orange-700 underline">למסמכים</Link> : null}
+                    {r.kind === "inquiry" ? <Link href="/admin/inquiries" className="ms-2 text-orange-700 underline">לענות</Link> : null}
+                    {r.kind === "odd_shift" ? <Link href="/admin/all-shifts" className="ms-2 text-orange-700 underline">למשמרות</Link> : null}
+                    {["black_again", "bank", "dup_id", "dup_phone", "short_name"].includes(r.kind) ? <Link href="/admin/all-workers" className="ms-2 text-orange-700 underline">לכל העובדים</Link> : null}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ))}
+      </div>
 
       <Card className="p-4 space-y-3">
         <div className="font-semibold">⚙️ הגדרות</div>

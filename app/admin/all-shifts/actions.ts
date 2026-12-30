@@ -32,15 +32,11 @@ async function assertAdmin() {
     throw new Error("Not authorized (admin only)");
   }
 
-  console.log("✅ assertAdmin: Authorized admin", user.id);
   return supabase;
 }
 
 // ✅ Update shift (admin only)
 export async function updateShift(updated: Shift) {
-  console.log("🟡 updateShift: START", {
-    shiftId: updated.id,
-  });
 
   const supabase = await assertAdmin();
 
@@ -79,9 +75,6 @@ export async function updateShift(updated: Shift) {
     return { ok: false as const, error: /paid month locked/.test(error.message) ? "המשמרת כבר שולמה (דוח השכר של החודש הורד). אי אפשר לשנות בה שעות, תעריף או סכומים, לבטל את האישור או למחוק אותה. תיקון נכנס כמשמרת השלמה בחודש הבא." : "לא נשמר: " + error.message };
   }
 
-  console.log("✅ updateShift: SUCCESS", {
-    shiftId: updated.id,
-  });
 
   try {
     const prevStatus = existing?.status;
@@ -105,7 +98,6 @@ export async function updateShift(updated: Shift) {
 
 // ✅ Delete shift (admin only)
 export async function deleteShift(shiftId: string) {
-  console.log("🟡 deleteShift: START", { shiftId });
 
   const supabase = await assertAdmin();
 
@@ -127,7 +119,6 @@ export async function deleteShift(shiftId: string) {
     return { ok: false as const, error: /paid month locked/.test(error.message) ? "המשמרת כבר שולמה (דוח השכר של החודש הורד). אי אפשר לשנות בה שעות, תעריף או סכומים, לבטל את האישור או למחוק אותה. תיקון נכנס כמשמרת השלמה בחודש הבא." : "לא נשמר: " + error.message };
   }
 
-  console.log("✅ deleteShift: SUCCESS", { shiftId });
 
   try {
     const workerEmail = (existing as any)?.worker?.email as string | undefined;

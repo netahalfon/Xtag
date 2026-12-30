@@ -105,6 +105,11 @@ export default function SignupPage() {
       setIsLoading(false);
       return;
     }
+    if (!/\S\s+\S/.test(fullName.trim())) {
+      setError("לכתוב שם פרטי ושם משפחה, כמו בתעודת הזהות");
+      setIsLoading(false);
+      return;
+    }
 
     if (!email.trim() || !isEmailValid(email)) {
       setError("אימייל לא תקין");
@@ -196,7 +201,7 @@ export default function SignupPage() {
             process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ||
             `${window.location.origin}/auth/login`,
           data: {
-            full_name: fullName,
+            full_name: fullName.trim().replace(/\s+/g, " "),
             role: "worker",
             phone: digitsOnly(phone),
             birth_date: birthDate,

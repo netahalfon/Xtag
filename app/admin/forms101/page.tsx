@@ -33,7 +33,6 @@ export default async function Forms101Page() {
     .select("id,email,full_name,employee_number,form101_pdf_path")
     .order("full_name", { ascending: true });
 
-    console.log("workers", workers);
 
   return <Forms101ViewerClient workers={(workers ?? []) as Worker[]} />;
 }

@@ -21,7 +21,6 @@ export default function LoginPage() {
     setError(null);
 
     try {
-      console.log("[v0] Attempting login...");
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password,
@@ -29,12 +28,16 @@ export default function LoginPage() {
 
       if (error) throw error;
 
-      console.log("[v0] Login successful, user ID:", data.user.id);
 
-      await supabase.rpc("create_user_profile_if_missing", {
+      const { error: profileErr } = await supabase.rpc("create_user_profile_if_missing", {
         user_id: data.user.id,
         user_email: data.user.email || email,
       });
+      if (/account removed/.test(profileErr?.message ?? "")) {
+        await supabase.auth.signOut();
+        setError("החשבון הזה הוסר מהפורטל. לשאלות אפשר לפנות למשרד.");
+        return;
+      }
 
       const { data: userData, error: userError } = await supabase
         .from("users")
@@ -42,7 +45,6 @@ export default function LoginPage() {
         .eq("id", data.user.id)
         .limit(1);
 
-      console.log("[v0] User data fetched:", userData);
 
       if (userError) {
         console.error("[v0] Error fetching user data:", userError);
@@ -92,9 +94,9 @@ export default function LoginPage() {
           if (u.origin === window.location.origin && !u.pathname.startsWith("/auth")) redirectPath = u.pathname + u.search;
         } catch { /* ignore a broken next */ }
       }
-      console.log("[v0] Redirecting to:", redirectPath);
-      router.push(redirectPath);
-      router.refresh();
+      // 31.12: a full page load, on purpose. The logo's link was loaded ahead while signed out, so its saved answer was "go to login",
+      // and router.push landed a worker back on this page after a correct password.
+      window.location.assign(redirectPath);
     } catch (error: unknown) {
       console.error("[v0] Login error:", error);
       const m = error instanceof Error ? error.message : "";

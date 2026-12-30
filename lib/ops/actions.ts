@@ -24,6 +24,7 @@ export const adminExpensesAction = (...a: Parameters<typeof S.adminExpensesActio
 export const adminExpenseDecideAction = (...a: Parameters<typeof S.adminExpenseDecideAction>) => unwrap(S.adminExpenseDecideAction(...a));
 export const receiptUrlAction = (...a: Parameters<typeof S.receiptUrlAction>) => unwrap(S.receiptUrlAction(...a));
 export const adminExceptionsAction = (...a: Parameters<typeof S.adminExceptionsAction>) => unwrap(S.adminExceptionsAction(...a));
+export const adminDataChecksAction = (...a: Parameters<typeof S.adminDataChecksAction>) => unwrap(S.adminDataChecksAction(...a));
 export const adminManualMatchesAction = (...a: Parameters<typeof S.adminManualMatchesAction>) => unwrap(S.adminManualMatchesAction(...a));
 export const rosterManualMarkAction = (...a: Parameters<typeof S.rosterManualMarkAction>) => unwrap(S.rosterManualMarkAction(...a));
 export const adminSettingsAction = (...a: Parameters<typeof S.adminSettingsAction>) => unwrap(S.adminSettingsAction(...a));

@@ -59,10 +59,10 @@ export function WorkerDetails({
 
   const handleDelete = async () => {
     try {
-      await deleteUser(user.id); // ✅ מוחק מה-DB
+      const r = await deleteUser(user.id); // ✅ מוחק מה-DB
+      if (!r.ok) { toast({ title: "לא נמחק", description: r.error, variant: "destructive" }); return; }
 
       onDeleted(user.id); // ✅ מוחק מהמערך
-      console.log("Deleted user:", user.full_name);
 
       toast({
         title: "העובד נמחק בהצלחה",
@@ -82,8 +82,10 @@ export function WorkerDetails({
   };
 
   const handleSave = async () => {
-    await updateUser(formData);
-    console.log("Saving user:", formData);
+    // 31.12: a failed save used to stop without a word
+    let r: Awaited<ReturnType<typeof updateUser>>;
+    try { r = await updateUser(formData); } catch { r = { ok: false, error: "אין חיבור. לנסות שוב." }; }
+    if (!r.ok) { toast({ title: "לא נשמר", description: r.error, variant: "destructive" }); return; }
 
     onSaved(formData); // ✅ updates table data
     onBack();

@@ -136,20 +136,11 @@ grant execute on function public.academy_blacklist(text), public.academy_blackli
 insert into public.staff_blacklist (worker_id, full_name, phone, level, reason, added_by_name)
 select u.id, coalesce(u.full_name, v.n), coalesce(u.phone, nullif(v.p, '')), 'block', v.r, 'תמוז (PDF 06.12)'
 from (values
-  ('תהילה היינריך', '0584147327', ''),
-  ('רוני פוארטה',   '0543130132', ''),
-  ('ענבר צפניה',    '0548080514', ''),
-  ('לינוי יהודה',   '0524105878', ''),
-  ('שון סנדרוביץ',  '0524599525', 'ב-PDF: "שון סנרוביץ" (אומת ע"י תמוז)'),
-  ('אביה מילס',     '0534301028', 'ב-PDF: "אביה מיילס" (אומת ע"י תמוז)'),
-  ('אלמוג לטיוי',   '', 'לא רשום/ה בפורטל'),
-  ('שלומי בוכריס',  '', 'לא רשום בפורטל'),
-  ('סופיה קיגל',    '', 'לא רשומה בפורטל'),
-  ('שרון שחר',      '', 'לא רשום/ה בפורטל'),
-  ('אפרת רינמן',    '', 'לא רשומה בפורטל')
+  -- 31.12: the names and phones were taken out of the repository. The list itself is in the database.
+  (null::text, '', '')
 ) v(n, p, r)
 left join public.users u on v.p <> '' and u.phone = v.p
-where not exists (select 1 from public.staff_blacklist b where b.full_name = coalesce(u.full_name, v.n) or (v.p <> '' and b.phone = v.p));
+where v.n is not null and not exists (select 1 from public.staff_blacklist b where b.full_name = coalesce(u.full_name, v.n) or (v.p <> '' and b.phone = v.p));
 
 -- בדיקה: אמור להחזיר 11
 -- select count(*) from public.staff_blacklist;

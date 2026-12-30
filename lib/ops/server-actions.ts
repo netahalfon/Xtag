@@ -128,6 +128,10 @@ export type ExceptionRow = { kind: string; sev: number; title: string; detail: s
 async function adminExceptionsAction_(from: string, to: string) {
   return rpc<ExceptionRow[]>("admin_exceptions", { p_from: from, p_to: to });
 }
+/** 31.12 (SQL 051): documents, duplicates, bank changes, unanswered inquiries. Not tied to the dates on the page */
+async function adminDataChecksAction_() {
+  return rpc<ExceptionRow[]>("admin_data_checks");
+}
 // 🔎 19.12 (Tamuz): events never sent from "הזנה מאירוע" whose crew was entered by hand (SQL 027)
 export type ManualMatch = { id: string; event_name: string; event_date: string; location: string | null; crew: number; matched: number; names: string | null };
 export type ManualClosed = { id: string; event_name: string; event_date: string; by: string | null; at: string };
@@ -175,6 +179,7 @@ export async function adminExpensesAction(...a: Parameters<typeof adminExpensesA
 export async function adminExpenseDecideAction(...a: Parameters<typeof adminExpenseDecideAction_>) { return guard(() => adminExpenseDecideAction_(...a)); }
 export async function receiptUrlAction(...a: Parameters<typeof receiptUrlAction_>) { return guard(() => receiptUrlAction_(...a)); }
 export async function adminExceptionsAction(...a: Parameters<typeof adminExceptionsAction_>) { return guard(() => adminExceptionsAction_(...a)); }
+export async function adminDataChecksAction(...a: Parameters<typeof adminDataChecksAction_>) { return guard(() => adminDataChecksAction_(...a)); }
 export async function adminManualMatchesAction(...a: Parameters<typeof adminManualMatchesAction_>) { return guard(() => adminManualMatchesAction_(...a)); }
 export async function rosterManualMarkAction(...a: Parameters<typeof rosterManualMarkAction_>) { return guard(() => rosterManualMarkAction_(...a)); }
 export async function adminSettingsAction(...a: Parameters<typeof adminSettingsAction_>) { return guard(() => adminSettingsAction_(...a)); }

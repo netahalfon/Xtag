@@ -38,8 +38,6 @@ export default async function WorkerMySalaryPage() {
 
   if (shiftsErr) {
     console.error("❌ Error fetching shifts:", shiftsErr.message);
-  } else {
-    console.log("✅ My shifts:", shifts);
   }
 
   // 🏢 office staff enter their own hours (ops pack)
