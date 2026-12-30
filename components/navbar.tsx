@@ -28,6 +28,7 @@ const navItemsManager = [
 
 const navItemsAdmin = [
   ...navItemsManager,
+  { name: "📍 היום באירועים", href: "/admin/today" },
   { name: "משמרות", href: "/admin/all-shifts" },
   { name: "עובדים", href: "/admin/all-workers" },
   { name: "ניהול פניות", href: "/admin/inquiries" },

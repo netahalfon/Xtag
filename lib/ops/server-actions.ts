@@ -130,7 +130,20 @@ async function adminExceptionsAction_(from: string, to: string) {
 }
 /** 31.12 (SQL 051): documents, duplicates, bank changes, unanswered inquiries. Not tied to the dates on the page */
 async function adminDataChecksAction_() {
-  return rpc<ExceptionRow[]>("admin_data_checks");
+  // pay gaps (SQL 054) come together; if only they fail, say so in the list and still show the rest
+  const [data, pay] = await Promise.all([
+    rpc<ExceptionRow[]>("admin_data_checks"),
+    rpc<ExceptionRow[]>("admin_pay_checks").catch((): ExceptionRow[] => [
+      { kind: "pay_error", sev: 2, title: "💰 בדיקת השכר לא נטענה", detail: "לרענן את העמוד. אם זה חוזר, לפנות לתמיכה.", worker_id: null, ref_date: null },
+    ]),
+  ]);
+  return [...data, ...pay];
+}
+// 📍 31.12: every event of one day and who has arrived (SQL 055)
+export type TodayPerson = { name: string; phone: string | null; role: string; manager: boolean; extra: boolean; start: string | null; end: string | null; in: string | null; out: string | null; late: number | null; linked: boolean; state: "came" | "late" | "missing" | "waiting" | "no_show" | "not_needed" | "unknown" };
+export type TodayData = { date: string; at: string; events: { id: string; name: string; location: string | null; status: string; by: string | null; crew: TodayPerson[] }[] };
+async function adminTodayAction_(date: string) {
+  return rpc<TodayData>("admin_today", { p_date: date });
 }
 // 🔎 19.12 (Tamuz): events never sent from "הזנה מאירוע" whose crew was entered by hand (SQL 027)
 export type ManualMatch = { id: string; event_name: string; event_date: string; location: string | null; crew: number; matched: number; names: string | null };
@@ -180,6 +193,7 @@ export async function adminExpenseDecideAction(...a: Parameters<typeof adminExpe
 export async function receiptUrlAction(...a: Parameters<typeof receiptUrlAction_>) { return guard(() => receiptUrlAction_(...a)); }
 export async function adminExceptionsAction(...a: Parameters<typeof adminExceptionsAction_>) { return guard(() => adminExceptionsAction_(...a)); }
 export async function adminDataChecksAction(...a: Parameters<typeof adminDataChecksAction_>) { return guard(() => adminDataChecksAction_(...a)); }
+export async function adminTodayAction(...a: Parameters<typeof adminTodayAction_>) { return guard(() => adminTodayAction_(...a)); }
 export async function adminManualMatchesAction(...a: Parameters<typeof adminManualMatchesAction_>) { return guard(() => adminManualMatchesAction_(...a)); }
 export async function rosterManualMarkAction(...a: Parameters<typeof rosterManualMarkAction_>) { return guard(() => rosterManualMarkAction_(...a)); }
 export async function adminSettingsAction(...a: Parameters<typeof adminSettingsAction_>) { return guard(() => adminSettingsAction_(...a)); }

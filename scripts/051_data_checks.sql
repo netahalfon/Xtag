@@ -11,7 +11,7 @@ begin
                       coalesce(nullif(trim(u.full_name), ''), u.email) || ' (' || coalesce(u.employee_number::text, '?') || ')' as who
                  from public.users u),
     x as (
-      select 'docs_soon' as kind, 3 as sev, '⛔ משובצים בחודש הקרוב וחסרים להם מסמכים' as title,
+      select 'docs_soon' as kind, 3 as sev, '⛔ בצוות של אירוע שכבר נכנס לפורטל, וחסרים להם מסמכים (צוותים עתידיים נבדקים בעמוד השיבוץ)' as title,
              p.who || ' · ' || to_char(r.event_date, 'DD.MM') || ' · ' || left(r.event_name, 60) as detail, p.id as worker_id, r.event_date as ref_date
         from public.event_rosters r join public.event_roster_rows w on w.roster_id = r.id join p on p.id = w.worker_id
        where r.event_date between today and today + 30 and coalesce(w.mgr_change, '') <> 'removed' and public.docs_blocked_(p.id, r.event_date)

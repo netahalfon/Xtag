@@ -155,7 +155,7 @@ export default function ExceptionsClient() {
                     {r.detail}
                     {r.kind === "docs_soon" && r.worker_id ? <Link href={`/admin/documents?worker=${r.worker_id}`} className="ms-2 text-orange-700 underline">למסמכים</Link> : null}
                     {r.kind === "inquiry" ? <Link href="/admin/inquiries" className="ms-2 text-orange-700 underline">לענות</Link> : null}
-                    {r.kind === "odd_shift" ? <Link href="/admin/all-shifts" className="ms-2 text-orange-700 underline">למשמרות</Link> : null}
+                    {r.kind === "odd_shift" || (r.kind.startsWith("pay_") && r.kind !== "pay_error") ? <Link href="/admin/all-shifts" className="ms-2 text-orange-700 underline">למשמרות</Link> : null}
                     {["black_again", "bank", "dup_id", "dup_phone", "short_name"].includes(r.kind) ? <Link href="/admin/all-workers" className="ms-2 text-orange-700 underline">לכל העובדים</Link> : null}
                   </li>
                 ))}
