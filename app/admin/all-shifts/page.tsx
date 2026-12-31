@@ -20,10 +20,13 @@ export default async function AdminAllShiftsPage() {
 
   if (userErr || !userData || userData.role !== "admin") redirect("/");
 
-  const { data: shifts, error: shiftsErr } = await supabase
-    .from("shifts")
-    .select(
-      `
+  // 31.12: the database answers with 1,000 rows at most, so the older shifts were missing from this page. Read in pages.
+  const shifts: any[] = [];
+  for (let from = 0; from < 50000; from += 1000) {
+    const { data, error: shiftsErr } = await supabase
+      .from("shifts")
+      .select(
+        `
       *,
       worker:users!shifts_worker_id_fkey (
         full_name,
@@ -31,11 +34,13 @@ export default async function AdminAllShiftsPage() {
         employee_number
       )
     `,
-    )
-    .order("shift_date", { ascending: false });
-
-  if (shiftsErr) {
-    console.error("❌ Error fetching shifts:", shiftsErr.message);
+      )
+      .order("shift_date", { ascending: false })
+      .order("id", { ascending: true })
+      .range(from, from + 999);
+    if (shiftsErr) console.error("❌ Error fetching shifts:", shiftsErr.message);
+    shifts.push(...(data ?? []));
+    if ((data ?? []).length < 1000) break;
   }
 
   // 🧭 19.12 (Tamuz): where each shift came from. "📋 מהצוות באקדמיה" is written only by "📋 הזנה מאירוע" (and retro entry);
@@ -45,7 +50,7 @@ export default async function AdminAllShiftsPage() {
   for (const e of (Array.isArray(sent) ? sent : []) as { d: string; n: string; by: string | null; at: string | null }[])
     sentBy.set(`${e.d}|${e.n}`, { by: e.by, at: e.at });
 
-  const shiftsWithWorker: Shift[] = (shifts ?? []).map((s: any) => {
+  const shiftsWithWorker: Shift[] = shifts.map((s: any) => {
     const fromRoster = typeof s.notes === "string" && s.notes.includes("📋 מהצוות באקדמיה");
     const hit = fromRoster ? sentBy.get(`${s.shift_date}|${s.event_name}`) : undefined;
     return {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,6 +36,7 @@ import { Search, Trash2 } from "lucide-react";
 import type { Shift } from "@/types/shift";
 import { updateShift, deleteShift, approveShifts } from "./actions";
 import { ShiftDetailPanel } from "./shift-detail-panel";
+import { overlapsOf } from "@/lib/shift-overlap";
 
 import dynamic from "next/dynamic";
 
@@ -93,6 +94,20 @@ const formatILDate = (value: string | Date) => {
   }).format(d);
 };
 
+/** ⚠️ 31.12: the other shift(s) on the same hours, in words */
+export function OverlapNote({ shift, hits }: { shift: Shift; hits?: Shift[] }) {
+  if (!hits?.length) return null;
+  const hrs = (s: Shift) => `${s.start_time.slice(0, 5)}–${s.end_time.slice(0, 5)}`;
+  return (
+    <div className="mt-1 whitespace-normal break-words rounded bg-amber-100 px-2 py-1 text-xs text-amber-900">
+      ⚠️ חופפת למשמרת אחרת. זו: <bdi dir="ltr" className="whitespace-nowrap">{hrs(shift)}</bdi>.{" "}
+      {hits.map((h) => (
+        <span key={h.id}>השנייה: <bdi dir="ltr" className="whitespace-nowrap">{hrs(h)}</bdi>{h.shift_date !== shift.shift_date ? ` (${formatILDate(h.shift_date)})` : ""}, {h.event_name || "משרד"}, {statusLabels[h.status]}. </span>
+      ))}
+    </div>
+  );
+}
+
 export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -117,8 +132,10 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
     return matchesSearch && matchesStatus;
   });
 
+  const overlaps = useMemo(() => overlapsOf(shifts), [shifts]);
   const visiblePending = filteredShifts.filter((s) => s.status === "pending");
   const pickedRows = shifts.filter((s) => picked.has(s.id) && s.status === "pending");
+  const pickedOverlap = pickedRows.filter((s) => overlaps.has(s.id)).length;
   const pickedTotal = pickedRows.reduce((a, s) => a + (Number(s.shift_pay_total) || 0), 0);
   const allVisiblePicked = visiblePending.length > 0 && visiblePending.every((s) => picked.has(s.id));
   const togglePick = (id: string) =>
@@ -270,6 +287,7 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
                     <div className="font-semibold truncate">{shift.worker?.full_name || "לא ידוע"}</div>
                     <div className="text-sm text-muted-foreground truncate">{shift.event_name}</div>
                     <div className="text-xs text-muted-foreground truncate">{sourceLabel(shift).head} {sourceLabel(shift).sub}</div>
+                    <OverlapNote shift={shift} hits={overlaps.get(shift.id)} />
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${statusStyles[shift.status]}`}>
@@ -398,6 +416,7 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
                       </TableCell>
                       <TableCell className="text-right text-foreground">
                         <TruncatedTooltip text={shift.event_name} />
+                        <OverlapNote shift={shift} hits={overlaps.get(shift.id)} />
                       </TableCell>
                       <TableCell className="text-right text-foreground">
                         <span className="block truncate max-w-full">
@@ -478,6 +497,7 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
         open={detailPanelOpen}
         onOpenChange={setDetailPanelOpen}
         onSave={handleShiftSave}
+        warning={selectedShift && overlaps.has(selectedShift.id) ? <OverlapNote shift={selectedShift} hits={overlaps.get(selectedShift.id)} /> : null}
       />
 
       {/* ✅ 19.12: confirm approving the marked shifts */}
@@ -489,11 +509,19 @@ export function AllShifts({ shifts: initialShifts }: AllShiftsProps) {
               {`סה"כ ₪${pickedTotal.toFixed(2)}. כל עובד/ת יקבל/תקבל מייל שהמשמרת אושרה, והמשמרות ייכנסו לדוח השכר.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {pickedOverlap ? (
+            <div role="alert" className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+              ⚠️ {pickedOverlap === 1 ? "משמרת אחת חופפת" : `${pickedOverlap} משמרות חופפות`} למשמרת אחרת של אותו אדם. כדאי לבדוק לפני האישור, כדי לא לשלם פעמיים על אותן שעות.
+            </div>
+          ) : null}
           <div className="max-h-60 overflow-auto rounded border text-sm">
             {pickedRows.map((s) => (
-              <div key={s.id} className="flex justify-between gap-2 border-b px-2 py-1 last:border-b-0">
-                <span className="truncate">{formatILDate(s.shift_date)} · {s.worker?.full_name || "לא ידוע"}</span>
-                <span className="shrink-0">₪{Number(s.shift_pay_total).toFixed(2)}</span>
+              <div key={s.id} className="border-b px-2 py-1 last:border-b-0">
+                <div className="flex justify-between gap-2">
+                  <span className="truncate">{formatILDate(s.shift_date)} · {s.worker?.full_name || "לא ידוע"}</span>
+                  <span className="shrink-0">₪{Number(s.shift_pay_total).toFixed(2)}</span>
+                </div>
+                <OverlapNote shift={s} hits={overlaps.get(s.id)} />
               </div>
             ))}
           </div>

@@ -47,6 +47,7 @@ interface ShiftDetailPanelProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSave: (shift: Shift) => void;
+  warning?: React.ReactNode; // ⚠️ 31.12: another shift on the same hours
 }
 
 export function ShiftDetailPanel({
@@ -54,6 +55,7 @@ export function ShiftDetailPanel({
   open,
   onOpenChange,
   onSave,
+  warning,
 }: ShiftDetailPanelProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editedShift, setEditedShift] = useState<Shift | null>(null);
@@ -200,6 +202,7 @@ export function ShiftDetailPanel({
 
           <div className="flex-1 overflow-y-auto py-4 px-4">
             <div className="flex flex-col gap-2">
+              {warning}
               {/* Status Badge */}
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium text-muted-foreground">
