@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
-import { getPayrollReport } from "./actions";
+import { getBankAlerts, getPayrollReport } from "./actions";
 import { PayrollReportClient } from "./payroll-report-client";
 
 // Helper to get previous month
@@ -34,14 +34,14 @@ export default async function Forms101Page() {
   const { year, month } = getPreviousMonth()
 
    // Fetch initial data server-side
-  const initialRows = await getPayrollReport({ year, month: month });
+  const [initialRows, bankAlerts] = await Promise.all([getPayrollReport({ year, month: month }), getBankAlerts()]);
 
 
 
   return (
     <main className="min-h-screen bg-muted/30 p-4 md:p-8">
       <div className="mx-auto max-w-400">
-        <PayrollReportClient initialYear={year} initialMonth={month} initialRows={initialRows} />
+        <PayrollReportClient initialYear={year} initialMonth={month} initialRows={initialRows} bankAlerts={bankAlerts} />
       </div>
     </main>
   )

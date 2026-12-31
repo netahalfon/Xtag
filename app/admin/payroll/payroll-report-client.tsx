@@ -53,6 +53,7 @@ interface PayrollReportClientProps {
   initialMonth: number;
   initialYear: number;
   initialRows: PayrollRow[];
+  bankAlerts: Record<string, string> | null; // 🏦 employee number → what changed; null = could not be checked
 }
 
 const HEBREW_MONTHS = [
@@ -81,7 +82,12 @@ export function PayrollReportClient({
   initialMonth,
   initialYear,
   initialRows,
+  bankAlerts,
 }: PayrollReportClientProps) {
+  const bankNote = (row: PayrollRow) =>
+    bankAlerts?.[row.employeeNumber] ? (
+      <div className="mt-1 text-xs font-semibold text-red-700">⚠️ הוחלף: {bankAlerts[row.employeeNumber]}</div>
+    ) : null;
   const [selectedYear, setSelectedYear] = useState<number>(initialYear);
   const [selectedMonth, setSelectedMonth] = useState<number>(initialMonth);
   const [rows, setRows] = useState<PayrollRow[]>(initialRows);
@@ -310,6 +316,17 @@ export function PayrollReportClient({
           </div>
         ) : null}
 
+        {/* 🏦 bank details that were replaced lately: call the worker before paying */}
+        {!isLoading && bankAlerts === null ? (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            לא הצלחתי לבדוק אם פרטי בנק הוחלפו לאחרונה. לרענן את העמוד לפני תשלום.
+          </div>
+        ) : !isLoading && rows.some((r) => bankAlerts?.[r.employeeNumber]) ? (
+          <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+            ⚠️ פרטי בנק הוחלפו ב-35 הימים האחרונים אצל {rows.filter((r) => bankAlerts?.[r.employeeNumber]).map((r) => r.fullName).join(", ")}. לוודא בטלפון לפני תשלום.
+          </div>
+        ) : null}
+
         {/* Error State */}
         {notice && (
           <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">
@@ -362,6 +379,7 @@ export function PayrollReportClient({
                   {row.parkingSum ? <span>🅿️ ₪{row.parkingSum.toLocaleString("he-IL")}</span> : null}
                 </div>
                 <div className="mt-1 text-xs text-gray-500">🏦 {row.bankDetails}</div>
+                {bankNote(row)}
               </div>
             ))}
           </div>
@@ -401,7 +419,7 @@ export function PayrollReportClient({
                       <TruncatedTooltip text={row.idNumber} />
                     </TableCell>
                     <TableCell>{row.employeeNumber}</TableCell>
-                    <TableCell className="text-sm">{row.bankDetails}</TableCell>
+                    <TableCell className="text-sm">{row.bankDetails}{bankNote(row)}</TableCell>
                     <TableCell>{row.totalHours.toLocaleString("he-IL")}</TableCell>
                     <TableCell>{row.totalShifts.toLocaleString("he-IL")}</TableCell>
                     <TableCell className="font-medium">

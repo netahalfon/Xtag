@@ -72,6 +72,20 @@ function toPayrollRows(rows: PayrollReportRpcRow[]): PayrollRow[] {
   }));
 }
 
+// 🏦 31.12: whose bank details were replaced in the last 35 days (admin_data_checks, SQL 051), by employee number.
+// null = the check itself failed, so the page can say so instead of looking clean.
+export async function getBankAlerts(): Promise<Record<string, string> | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("admin_data_checks");
+  if (error || !Array.isArray(data)) return null;
+  const out: Record<string, string> = {};
+  for (const x of data as { kind: string; detail: string }[]) {
+    const m = x.kind === "bank" ? /\((\d+)\) · (.+)$/.exec(x.detail) : null;
+    if (m) out[m[1]] = out[m[1]] ? `${out[m[1]]} | ${m[2]}` : m[2];
+  }
+  return out;
+}
+
 // 🔒 07.12 (deep review): downloading a finished month's payroll locks it. A shift approved after that goes to the
 // month it was approved in (so it's paid next time, never lost); a paid shift can't be un-approved. Returns, never throws.
 export type PayrollLock = { locked_at: string; by: string | null } | null;
