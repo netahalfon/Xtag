@@ -22,6 +22,7 @@ const SEV: Record<number, string> = { 3: "border-red-300 bg-red-50", 2: "border-
 const SETTINGS: { key: string; label: string; hint: string }[] = [
   { key: "promo_min_fives", label: "🎖️ דירוגי ⭐5 לקידום", hint: "כמה דירוגי 5 כוכבים עד שעובד/ת הופך/ת למועמד/ת למנהל/ת צוות" },
   { key: "late_grace_min", label: "⏰ דקות חסד באיחור", hint: "סריקת QR אחרי השעה המתוכננת + הדקות האלה = איחור" },
+  { key: "day_steps", label: "✅ צ׳קליסט יום האירוע", hint: "0 = כבוי, 1 = רק קבוצת הניסיון, 2 = כל מנהלי הצוות" },
   { key: "parking_max", label: "🅿️ תקרת החזר חנייה (₪)", hint: "הסכום המקסימלי לבקשה אחת" },
 ];
 

@@ -3,6 +3,7 @@
 // 🧰 06.12 (Tamuz): the management pack — QR check-in/out, exceptions, parking, office hours, promotion,
 // worker feedback, admin rating of team managers. Every rule lives in the RPCs (scripts/010); here only calls.
 import { createClient } from "@/lib/supabase/server";
+import type { DaySteps } from "@/lib/rosters/day-steps";
 
 function he(msg: string) {
   const map: [RegExp, string][] = [
@@ -19,6 +20,7 @@ function he(msg: string) {
     [/too long/, "יותר מ-16 שעות? לבדוק את השעות."],
     [/bad date/, "תאריך לא תקין (עד 35 יום אחורה, לא עתידי)."],
     [/bad month/, "אפשר להזין רק את החודש הנוכחי או את החודש הקודם."],
+    [/not event day/, "אפשר לסמן שלבים רק מיום לפני האירוע ועד יום אחריו."],
     [/empty note/, "לכתוב הערה."],
     [/bad hours/, "שעות לא תקינות."],
     [/not your event/, "אפשר לבקש חנייה רק לאירוע שבו היית מנהל/ת צוות."],
@@ -145,6 +147,16 @@ export type TodayData = { date: string; at: string; events: { id: string; name: 
 async function adminTodayAction_(date: string) {
   return rpc<TodayData>("admin_today", { p_date: date });
 }
+// ✅ 31.12 (s67): the event-day checklist (SQL 056)
+async function dayStepsGetAction_(rosterId: string) {
+  return rpc<{ on: boolean; steps: DaySteps }>("day_steps_get", { p_roster: rosterId });
+}
+async function dayStepsSetAction_(rosterId: string, step: string, state: "done" | "gap" | "open", note: string) {
+  return rpc<{ on: boolean; steps: DaySteps }>("day_steps_set", { p_roster: rosterId, p_step: step, p_state: state, p_note: note });
+}
+async function adminDayStepsAction_(date: string) {
+  return rpc<Record<string, DaySteps>>("admin_day_steps", { p_date: date });
+}
 // 🔎 19.12 (Tamuz): events never sent from "הזנה מאירוע" whose crew was entered by hand (SQL 027)
 export type ManualMatch = { id: string; event_name: string; event_date: string; location: string | null; crew: number; matched: number; names: string | null };
 export type ManualClosed = { id: string; event_name: string; event_date: string; by: string | null; at: string };
@@ -194,6 +206,9 @@ export async function receiptUrlAction(...a: Parameters<typeof receiptUrlAction_
 export async function adminExceptionsAction(...a: Parameters<typeof adminExceptionsAction_>) { return guard(() => adminExceptionsAction_(...a)); }
 export async function adminDataChecksAction(...a: Parameters<typeof adminDataChecksAction_>) { return guard(() => adminDataChecksAction_(...a)); }
 export async function adminTodayAction(...a: Parameters<typeof adminTodayAction_>) { return guard(() => adminTodayAction_(...a)); }
+export async function dayStepsGetAction(...a: Parameters<typeof dayStepsGetAction_>) { return guard(() => dayStepsGetAction_(...a)); }
+export async function dayStepsSetAction(...a: Parameters<typeof dayStepsSetAction_>) { return guard(() => dayStepsSetAction_(...a)); }
+export async function adminDayStepsAction(...a: Parameters<typeof adminDayStepsAction_>) { return guard(() => adminDayStepsAction_(...a)); }
 export async function adminManualMatchesAction(...a: Parameters<typeof adminManualMatchesAction_>) { return guard(() => adminManualMatchesAction_(...a)); }
 export async function rosterManualMarkAction(...a: Parameters<typeof rosterManualMarkAction_>) { return guard(() => rosterManualMarkAction_(...a)); }
 export async function adminSettingsAction(...a: Parameters<typeof adminSettingsAction_>) { return guard(() => adminSettingsAction_(...a)); }

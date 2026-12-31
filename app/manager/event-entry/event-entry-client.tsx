@@ -15,6 +15,7 @@ import { REVIEW_REQUIRED, STARS } from "@/lib/rosters/ratings";
 import { rosterQrAction, parkingAddAction, parkingEventsAction, type ParkingEvent } from "@/lib/ops/actions";
 import qrcode from "@/lib/vendor/qrcode-generator";
 import { receiptFormData } from "@/lib/compress-receipt";
+import { DayStepsCard } from "./day-steps";
 
 export type Worker = { id: string; email: string; full_name: string; employee_number?: string | null };
 type Props = { rosters: Roster[]; workers: Worker[]; isAdmin: boolean; meId: string; loadError: string | null };
@@ -345,6 +346,8 @@ export function RosterForm({ roster, workers, isAdmin, meId, onBack, onSaved, re
           {noDup ? <span className="text-red-700">כבר יש משמרת ביום הזה, לבחור: {noDup}</span> : null}
         </div>
       </div>
+
+      {!retro && qrDay(roster.event_date) ? <DayStepsCard roster={roster} today={isToday(roster.event_date)} /> : null}
 
       {roster.rows.filter((r) => r.mgr_change !== "removed").map((r) => (
         <CrewRow key={r.id} r={r} retro={retro} dayShifts={dupOf(r)} dup={dups[r.id]} onDup={(c) => setDups((all) => ({ ...all, [r.id]: c }))} v={rows[r.id] ?? initRow(r)} workers={workers} self={isSelf(r)} lockSelf={isSelf(r) && !isAdmin} onChange={(p) => set(r.id, p)}

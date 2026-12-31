@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
-import { adminTodayAction, type TodayData, type TodayPerson } from "@/lib/ops/actions";
+import { adminTodayAction, adminDayStepsAction, type TodayData, type TodayPerson } from "@/lib/ops/actions";
+import { STEPS, SOS, lateSteps, type DaySteps } from "@/lib/rosters/day-steps";
 
 const day = (offset: number) => {
   const [y, m, d] = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" }).split("-").map(Number);
@@ -22,6 +23,7 @@ const STATE: Record<TodayPerson["state"], { label: string; cls: string }> = {
 export default function TodayClient() {
   const [off, setOff] = useState(0);
   const [data, setData] = useState<TodayData | null>(null);
+  const [steps, setSteps] = useState<Record<string, DaySteps>>({});
   const [err, setErr] = useState("");
   const asked = useRef(0);
 
@@ -29,9 +31,10 @@ export default function TodayClient() {
     const n = ++asked.current; // an answer for a day that is no longer chosen is dropped
     try { const d = await adminTodayAction(day(off)); if (n === asked.current) { setData(d); setErr(""); } }
     catch (e: any) { if (n === asked.current) setErr(e.message); }
+    adminDayStepsAction(day(off)).then((s) => { if (n === asked.current) setSteps(s); }).catch(() => { /* the arrivals are shown without it */ });
   }, [off]);
   useEffect(() => {
-    setData(null); load();
+    setData(null); setSteps({}); load();
     if (off !== 0) return;
     const t = setInterval(() => { if (!document.hidden) load(); }, 60000); // only while somebody is looking
     const seen = () => { if (!document.hidden) load(); };
@@ -59,6 +62,8 @@ export default function TodayClient() {
       {!data && !err ? <Card className="p-6 text-center text-gray-600">טוען…</Card> : null}
       {data && data.events.length === 0 ? <Card className="p-6 text-center text-gray-600">{off === 1 ? "אין אירועים של מחר בפורטל. הצוותים נכנסים מהיומן סביב יום האירוע." : "אין אירועים ביום הזה."}</Card> : null}
       {data?.events.map((e) => {
+        const st = steps[e.id], mgr = e.crew.find((p) => p.manager && !p.extra), late = st && off === 0 ? lateSteps(st, mgr?.start, mgr?.end, data.at) : [];
+        const gaps = st ? [{ key: SOS, title: "🆘" }, ...STEPS].filter((x) => st[x.key]?.state === "gap") : [];
         const crew = e.crew.filter((p) => !p.extra && p.state !== "not_needed"), came = crew.filter((p) => p.state === "came" || p.state === "late").length;
         return (
           <Card key={e.id} className={`gap-2 p-4 ${crew.some((p) => p.state === "missing") ? "border-red-300" : ""}`}>
@@ -67,6 +72,13 @@ export default function TodayClient() {
               <span className="text-sm font-semibold">{came} מתוך {crew.length} הגיעו</span>
             </div>
             <div className="text-sm text-gray-600">{e.location || "אין מיקום ביומן"}{e.status === "submitted" ? ` · נשלח למשכורות${e.by ? ` ע״י ${e.by}` : ""}` : ""}</div>
+            {st ? (
+              <div className="rounded-md border border-gray-200 bg-gray-50 p-2 text-sm">
+                <div>צ׳קליסט: {STEPS.filter((x) => st[x.key]?.state === "done").length} מתוך {STEPS.length} בוצעו{late.length ? <span className="text-amber-800"> · מאחר: {STEPS.filter((x) => late.includes(x.key)).map((x) => x.title).join(", ")}</span> : null}</div>
+                {gaps.map((g) => <div key={g.key} className="break-words font-semibold text-red-800">{g.key === SOS ? "🆘" : `פער, ${g.title}:`} {st[g.key].note} ({st[g.key].at})</div>)}
+                {st.count?.note ? <div className="break-words">הגיעו: {st.count.note}</div> : null}
+              </div>
+            ) : null}
             <ul className="divide-y divide-gray-100">
               {e.crew.map((p, i) => (
                 <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">

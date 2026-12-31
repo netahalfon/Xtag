@@ -26,6 +26,9 @@ export const receiptUrlAction = (...a: Parameters<typeof S.receiptUrlAction>) =>
 export const adminExceptionsAction = (...a: Parameters<typeof S.adminExceptionsAction>) => unwrap(S.adminExceptionsAction(...a));
 export const adminDataChecksAction = (...a: Parameters<typeof S.adminDataChecksAction>) => unwrap(S.adminDataChecksAction(...a));
 export const adminTodayAction = (...a: Parameters<typeof S.adminTodayAction>) => unwrap(S.adminTodayAction(...a));
+export const dayStepsGetAction = (...a: Parameters<typeof S.dayStepsGetAction>) => unwrap(S.dayStepsGetAction(...a));
+export const dayStepsSetAction = (...a: Parameters<typeof S.dayStepsSetAction>) => unwrap(S.dayStepsSetAction(...a));
+export const adminDayStepsAction = (...a: Parameters<typeof S.adminDayStepsAction>) => unwrap(S.adminDayStepsAction(...a));
 export const adminManualMatchesAction = (...a: Parameters<typeof S.adminManualMatchesAction>) => unwrap(S.adminManualMatchesAction(...a));
 export const rosterManualMarkAction = (...a: Parameters<typeof S.rosterManualMarkAction>) => unwrap(S.rosterManualMarkAction(...a));
 export const adminSettingsAction = (...a: Parameters<typeof S.adminSettingsAction>) => unwrap(S.adminSettingsAction(...a));
