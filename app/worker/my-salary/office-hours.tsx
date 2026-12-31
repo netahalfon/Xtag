@@ -12,6 +12,9 @@ import { officeMonthAddAction, officeMyMonthsAction } from "@/lib/ops/actions";
 const HE_MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
 const STATUS: Record<string, string> = { pending: "⏳ ממתין לאישור", approved: "✅ אושר", draft: "טיוטה" };
 
+/** 31.12: near the end of a month people send the month that is ending, not the one before it (47 hours of December went into November) */
+const dayIL = () => Number(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" }).slice(8, 10));
+
 function months() {
   const [y, m] = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" }).split("-").map(Number);
   const prev = m === 1 ? [y - 1, 12] : [y, m - 1];
@@ -26,7 +29,7 @@ export function OfficeHours({ rate }: { rate: number }) {
   const router = useRouter();
   const opts = months();
   const [done, setDone] = useState<{ month: string; hours: number; pay: number; status: string }[]>([]);
-  const [month, setMonth] = useState(opts[1].key); // usually entered at the start of the next month
+  const [month, setMonth] = useState(opts[dayIL() >= 21 ? 0 : 1].key); // until the 20th: last month. From the 21st: this month
   const [hours, setHours] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,7 +46,7 @@ export function OfficeHours({ rate }: { rate: number }) {
   const add = async () => {
     if (!(h > 0 && h <= 300)) { setMsg({ ok: false, text: "לכתוב את סך השעות של החודש (עד 300)." }); return; }
     const label = opts.find((o) => o.key === month)?.label;
-    if (!window.confirm(`להגיש ${h} שעות משרד לחודש ${label} (₪${Math.round(h * rate)})?\nאפשר להגיש פעם אחת בחודש.`)) return;
+    if (!window.confirm(`השעות הן של חודש ${label}?\n${h} שעות משרד, ₪${Math.round(h * rate)}. אפשר להגיש פעם אחת בחודש.`)) return;
     setBusy(true); setMsg(null);
     try {
       const r = await officeMonthAddAction(`${month}-01`, h, note);
@@ -58,7 +61,7 @@ export function OfficeHours({ rate }: { rate: number }) {
     <Card dir="rtl" className="mb-4 p-4 space-y-2 text-black">
       <div className="font-semibold">🏢 שעות משרד – סיכום חודשי <span className="text-sm font-normal text-gray-600">(₪{rate} לשעה)</span></div>
       <p className="text-xs text-gray-600">פעם בחודש: סך כל השעות של החודש. אחרי אישור המשרד זה נכנס למשכורת.</p>
-      {loaded && !doneKeys.has(opts[1].key) ? (
+      {loaded && dayIL() < 21 && !doneKeys.has(opts[1].key) ? (
         <div className="rounded-lg border border-orange-300 bg-orange-50 p-2 text-sm font-semibold text-orange-900">
           ⏰ עוד לא הוגשו שעות {opts[1].label}. להגיש עכשיו כדי שייכנסו למשכורת.
         </div>
