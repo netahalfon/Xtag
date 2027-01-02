@@ -27,7 +27,8 @@ export default async function AdminAllShiftsPage() {
       .from("shifts")
       .select(
         `
-      *,
+      id, shift_date, event_name, location, manager, worker_id, role, start_time, end_time, total_hours, hourly_rate,
+      wage_bonus, travel_amount, shift_pay_total, status, created_at, updated_at,
       worker:users!shifts_worker_id_fkey (
         full_name,
         email,
@@ -42,6 +43,13 @@ export default async function AdminAllShiftsPage() {
     shifts.push(...(data ?? []));
     if ((data ?? []).length < 1000) break;
   }
+
+  // 02.01.2027: the notes are remarks about the worker, so they are not readable with the shift itself. Admins get them here (SQL 058)
+  const { data: noteMap, error: notesErr } = await supabase.rpc("admin_shift_notes");
+  if (notesErr) console.error("admin_shift_notes:", notesErr.message);
+  // an edit saves the whole shift, so without the notes the page would erase them: better no page than lost notes
+  if (notesErr) throw new Error("ההערות של המשמרות לא נטענו. לרענן את הדף.");
+  for (const s of shifts) s.notes = (noteMap as Record<string, string> | null)?.[s.id] ?? null;
 
   // 🧭 19.12 (Tamuz): where each shift came from. "📋 מהצוות באקדמיה" is written only by "📋 הזנה מאירוע" (and retro entry);
   // the event it was sent from gives who sent it and when. Anything else was entered by hand (its team-manager field + created_at).
